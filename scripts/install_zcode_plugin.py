@@ -10,7 +10,7 @@
 安装后客户端只引用 ~/.zcode 下的独立副本。
 
 复制白名单（运行时必需集合，不含 tests/、docs/、AGENTS.md 等开发态内容）:
-  dirs : .zcode-plugin  hooks  skills  rules  scripts  templates  references  config  assets
+  dirs : .zcode-plugin  hooks  skills  rules  scripts  templates  references  config  contracts  assets
   files: plugin.json  hooks.json  SKILL.md  README.md  LICENSE
 
 同时在目标根生成 marketplace.json（市场名 <plugin-name>-local），供 ZCode
@@ -33,7 +33,7 @@ from pathlib import Path
 
 COPY_DIRS = [
     ".zcode-plugin", "hooks", "skills", "rules", "scripts",
-    "templates", "references", "config", "assets",
+    "templates", "references", "config", "contracts", "assets",
 ]
 COPY_FILES = ["plugin.json", "hooks.json", "SKILL.md", "README.md", "LICENSE"]
 MANIFEST_NAME_REGEX_OK = r"^[a-z0-9][a-z0-9._-]{0,127}$"

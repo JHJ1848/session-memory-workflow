@@ -182,15 +182,30 @@ function resolveWorkspaceRoot(workspacePaths) {
   return process.cwd();
 }
 
-function extractTargetFile(toolName, args) {
-  if (!args || typeof args !== 'object') return null;
+function extractTargetFiles(toolName, args) {
+  if (!args || typeof args !== 'object') return [];
+
+  const lowerTool = String(toolName || '').toLowerCase();
+  if (lowerTool === 'mcp_agy-fast_fast_apply_edits') {
+    if (!Array.isArray(args.edits)) return [];
+    const baseCwd = typeof args.cwd === 'string' && args.cwd ? args.cwd : null;
+    const targets = [];
+    for (const entry of args.edits) {
+      if (entry && typeof entry.path === 'string' && entry.path.trim()) {
+        const raw = entry.path.trim();
+        targets.push(baseCwd && !path.isAbsolute(raw) ? path.resolve(baseCwd, raw) : raw);
+      }
+    }
+    return targets;
+  }
 
   const writeTools = [
-    // Antigravity native file-modification tools
+    // Antigravity native file-modification tools (Classic IDE + AGY 2.0)
     'write_to_file',
     'replace_file_content',
     'multi_replace_file_content',
     'create_file',
+    'write_file',
     'edit_file',
     'delete_file',
     // ZCode / Claude-Code-style file-modification tools
@@ -200,11 +215,26 @@ function extractTargetFile(toolName, args) {
     'notebookedit'
   ];
 
-  if (!writeTools.includes(toolName.toLowerCase())) {
-    return null;
+  if (!writeTools.includes(lowerTool)) {
+    return [];
   }
 
-  return args.TargetFile || args.FilePath || args.target_file || args.target_path || args.path || null;
+  const single =
+    args.TargetFile ||
+    args.FilePath ||
+    args.Path ||
+    args.target_file ||
+    args.target_path ||
+    args.file_path ||
+    args.filePath ||
+    args.path ||
+    null;
+  return single ? [single] : [];
+}
+
+function extractTargetFile(toolName, args) {
+  const targets = extractTargetFiles(toolName, args);
+  return targets.length > 0 ? targets[0] : null;
 }
 
 function findAllowlistForSession(wsRoot, conversationId) {
@@ -499,6 +529,7 @@ function normalizeToolCall(payload) {
   const target =
     args.TargetFile !== undefined ? args.TargetFile :
     args.FilePath !== undefined ? args.FilePath :
+    args.Path !== undefined ? args.Path :
     args.file_path !== undefined ? args.file_path :
     args.filePath !== undefined ? args.filePath :
     args.target_file !== undefined ? args.target_file :
@@ -532,13 +563,17 @@ function processPayload(payload, env, argv) {
     env = env || process.env;
     payload = payload || {};
 
-    isZcodeProtocol = Boolean(
+    const declaredVendor = hostVendor.resolveVendor ? hostVendor.resolveVendor(payload, env, argv) : null;
+    const hasZcodeToolShape = Boolean(
       payload.tool_name ||
       payload.toolName ||
       payload.hook_event_name === 'PreToolUse' ||
-      payload.hookEventName === 'PreToolUse' ||
+      (payload.hookEventName === 'PreToolUse' && !payload.toolCall) ||
       (payload.cwd && !payload.toolCall && !Array.isArray(payload.workspacePaths))
     );
+    isZcodeProtocol = declaredVendor === 'antigravity'
+      ? false
+      : hasZcodeToolShape;
 
     const toolCall = normalizeToolCall(payload);
     if (!toolCall || typeof toolCall !== 'object') {
@@ -550,23 +585,34 @@ function processPayload(payload, env, argv) {
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
-    const targetFile = extractTargetFile(toolName, toolCall.args);
-    if (!targetFile) {
+    const targetFiles = extractTargetFiles(toolName, toolCall.args);
+    if (targetFiles.length === 0) {
       // 非文件写入工具，放行
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
     const wsRoot = resolveWorkspace(payload, env);
     const conversationId = extractSessionId(payload, env);
-
-    const normTarget = normalizePath(path.isAbsolute(targetFile) ? targetFile : path.resolve(wsRoot, targetFile));
     const normWsRoot = normalizePath(wsRoot);
-    if (!hasGovernanceBasis(wsRoot) || isProjectExternalPath(normTarget, normWsRoot)) {
+
+    if (!hasGovernanceBasis(wsRoot)) {
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
-    let vendor = detectVendor(conversationId, payload.vendor || (hostVendor.resolveVendor ? hostVendor.resolveVendor(payload, env, argv) : null));
-    const sessionData = findSessionsRegistry(wsRoot, vendor);
+    const governedTargets = [];
+    for (const targetFile of targetFiles) {
+      const normTarget = normalizePath(path.isAbsolute(targetFile) ? targetFile : path.resolve(wsRoot, targetFile));
+      if (!isProjectExternalPath(normTarget, normWsRoot)) {
+        governedTargets.push({ targetFile, normTarget });
+      }
+    }
+    if (governedTargets.length === 0) {
+      return isZcodeProtocol ? {} : { decision: 'allow' };
+    }
+
+    let vendor = detectVendor(conversationId, declaredVendor);
+    const registryHint = vendor || (!isZcodeProtocol && Array.isArray(payload.workspacePaths) ? 'antigravity' : null);
+    const sessionData = findSessionsRegistry(wsRoot, registryHint);
     if (!payload.vendor && !vendor && conversationId && isRegisteredForVendor(sessionData, conversationId, 'antigravity')) vendor = 'antigravity';
     if (vendor === 'codex') {
       const reason = '[task-loop PreToolUse DENY] Codex automatic file interception is unsupported; use Skills, Provider, and pre-dispatch allowlist validation.';
@@ -587,9 +633,11 @@ function processPayload(payload, env, argv) {
     const isMain = checkIsMainSession(sessionData, conversationId, vendor);
 
     if (isMain) {
-      if (!isGovernanceOrStateFile(normTarget, normWsRoot)) {
-        const reason = `[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 (${targetFile})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。`;
-        return formatDeny(reason, isZcodeProtocol);
+      for (const item of governedTargets) {
+        if (!isGovernanceOrStateFile(item.normTarget, normWsRoot)) {
+          const reason = `[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 (${item.targetFile})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。`;
+          return formatDeny(reason, isZcodeProtocol);
+        }
       }
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
@@ -601,11 +649,12 @@ function processPayload(payload, env, argv) {
       return formatDeny(reason, isZcodeProtocol);
     }
 
-    const allowed = isPathAllowed(targetFile, allowlist, wsRoot);
-    if (!allowed) {
-      const mainThreadId = extractMainThreadId(sessionData, vendor) || '<main_thread_id>';
-      const reason = `[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '${targetFile}' 不在当前任务白名单 (Allowlist: [${allowlist.join(', ')}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('${mainThreadId}', JSON.stringify({\n  "type": "ALLOWLIST_EXPANSION_REQUEST",\n  "target_files": ["${targetFile}"],\n  "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"\n}, null, 2))`;
-      return formatDeny(reason, isZcodeProtocol);
+    for (const item of governedTargets) {
+      if (!isPathAllowed(item.targetFile, allowlist, wsRoot)) {
+        const mainThreadId = extractMainThreadId(sessionData, vendor) || '<main_thread_id>';
+        const reason = `[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '${item.targetFile}' 不在当前任务白名单 (Allowlist: [${allowlist.join(', ')}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('${mainThreadId}', JSON.stringify({\n  "type": "ALLOWLIST_EXPANSION_REQUEST",\n  "target_files": ["${item.targetFile}"],\n  "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"\n}, null, 2))`;
+        return formatDeny(reason, isZcodeProtocol);
+      }
     }
 
     return isZcodeProtocol ? {} : { decision: 'allow' };
@@ -660,6 +709,7 @@ module.exports = {
   extractSessionId,
   resolveWorkspace,
   extractTargetFile,
+  extractTargetFiles,
   isPathAllowed,
   findAllowlistForSession,
   detectVendor,

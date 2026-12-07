@@ -641,6 +641,16 @@ function surveyExistingSessions(wsRoot, options = {}) {
 
   // 单一事实源: 一次性计算模块分配, 对齐报告与持久化共用
   const assignments = resolveModuleAssignments(suggestions, memoryDocs, existingModules, currentVendor || targetVendor);
+  if (currentVendor === 'codex' && assignments.has('main')) {
+    const storedTitle = existingModules.main?.title;
+    const storedProjectName = storedTitle?.startsWith('[Main] ') ? storedTitle.slice(7) : null;
+    const projectName = String(options.projectName || options.project_name || storedProjectName || path.basename(path.resolve(wsRoot))).trim();
+    const mainTitle = `[Main] ${projectName}`;
+    assignments.get('main').suggested_topic_name = mainTitle;
+    for (const suggestion of suggestions) {
+      if (suggestion.suggested_module_key === 'main') suggestion.suggested_topic_name = mainTitle;
+    }
+  }
 
   // 扫描受控记忆文档并进行 1:1 对齐 (对齐结果同样取自 assignments, 与落盘同源)
   const memoryAlignment = memoryDocs.map(doc => {
@@ -755,6 +765,7 @@ function initTaskLoop(options = {}) {
     discovered_sessions_count: suggestions.length,
     existing_memory_docs_count: memoryDocs.length,
     chosen_main_session_id: chosenMainId,
+    ...(targetVendor === 'codex' ? { main_title: assignments.get('main')?.suggested_topic_name || null } : {}),
     caller_session_id: callerSessionId,
     current_vendor: targetVendor,
     memory_alignment: memoryAlignment,
@@ -924,6 +935,10 @@ function initTaskLoop(options = {}) {
 
   // Codex-only defaults are initialized once; existing per-session choices remain sticky.
   if (targetVendor === 'codex') {
+    if (targetModules.main && result.main_title) targetModules.main.title = result.main_title;
+    for (const suggestion of suggestions) {
+      if (suggestion.suggested_module_key === 'main' && result.main_title) suggestion.suggested_topic_name = result.main_title;
+    }
     for (const [key, mod] of Object.entries(targetModules)) {
       targetModules[key] = codexModelPolicy.applyInitialModelConfig(
         { ...mod, vendor: mod.vendor || targetVendor, module_key: key, is_main: key === 'main' },
@@ -1103,6 +1118,8 @@ function main() {
   const createMissing = !dryRun;
   const wsIndex = args.indexOf('--workspace');
   const wsRoot = (wsIndex !== -1 && args[wsIndex + 1]) ? args[wsIndex + 1] : process.cwd();
+  const projectNameIndex = args.indexOf('--project-name');
+  const projectName = projectNameIndex !== -1 ? args[projectNameIndex + 1] : null;
 
   let vendor = null;
   const vendorIdx = args.indexOf('--vendor');
@@ -1130,7 +1147,7 @@ function main() {
   const moduleAllowlist = parseList('--modules');
   const moduleExclude = parseList('--exclude');
 
-  const res = initTaskLoop({ wsRoot, dryRun, createMissing, vendor, currentSessionId, mainSessionId, moduleAllowlist, moduleExclude });
+  const res = initTaskLoop({ wsRoot, dryRun, createMissing, vendor, currentSessionId, mainSessionId, moduleAllowlist, moduleExclude, projectName });
 
   console.log('================================================================================');
   console.log(' [task-loop] 项目初始化与已有会话调查 (带记忆文档 1:1 自动映射)');

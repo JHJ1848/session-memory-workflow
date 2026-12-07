@@ -11,6 +11,8 @@ description: "[task-loop] 用户明确要求创建长期专题会话，或将已
 
 ## Codex
 
+已登记主会话或专题的同名换代使用 [rebuild-session](../rebuild-session/SKILL.md)。
+
 - Main 按 [Desktop 创建契约](../../references/sdk/codex.md#411-init-与-new-session-的-codex-主动创建步骤) 核对项目，调用 `create_thread`。Git 项目用 worktree，其余用 local。沿用用户选择或已有模型设置。
 - 只用正式 `threadId` 绑定；排队回执或 `clientThreadId` 保留为 `PENDING_CREATION`，追踪同一请求。
 

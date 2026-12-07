@@ -9,16 +9,23 @@
       "skills/session-control",
       "skills/subagent",
       "skills/init",
+      "skills/session-init",
       "skills/new-session",
+      "skills/rebuild-session",
       "skills/create-task",
       "skills/discuss",
+      "skills/workflow",
+      "skills/explore",
       "skills/bugfix-dev",
       "skills/project-memory",
       "skills/memory-get",
-      "skills/memory-put"
+      "skills/memory-put",
+      "skills/memory-init",
+      "skills/session-gotcha-extractor"
     ],
     "rules": [
-      "rules/task-loop-governance.md"
+      "rules/task-loop-governance.md",
+      "rules/engineering-principles.md"
     ],
     "hooks": "hooks.json"
   }

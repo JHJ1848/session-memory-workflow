@@ -396,6 +396,37 @@ function runHooksPipelineTests() {
     if (prevAllowlist6 === undefined) delete process.env.TASK_LOOP_ALLOWLIST;
     else process.env.TASK_LOOP_ALLOWLIST = prevAllowlist6;
 
+    // 7. AGY hooks.json real CLI flow (--vendor antigravity + hookEventName + cwd + write_file/edit_file)
+    const agyHooksCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'hooks.json'), 'utf8'));
+    const agyPreInvOut = JSON.parse(execSync(`node "${injectScript}" --vendor antigravity`, {
+      input: JSON.stringify({
+        conversationId: MOCK_MAIN_ID,
+        workspacePaths: [sandboxDir],
+        cwd: sandboxDir,
+        hookEventName: 'PreInvocation',
+        invocationNum: 1,
+        isTest: true
+      }),
+      encoding: 'utf8',
+      env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1' })
+    }));
+    assert.ok(Array.isArray(agyPreInvOut.injectSteps) && agyPreInvOut.injectSteps.length === 1, 'hooks.json --vendor antigravity must emit AGY injectSteps even under inherited CLAUDECODE env');
+    assert.ok(agyHooksCfg['allowlist-safety-gate'].PreToolUse[0].matcher.includes('write_file'));
+    assert.ok(agyHooksCfg['allowlist-safety-gate'].PreToolUse[0].matcher.includes('edit_file'));
+    const agyWriteGateOut = JSON.parse(execSync(`node "${allowlistScript}" --vendor antigravity`, {
+      input: JSON.stringify({
+        conversationId: MOCK_MAIN_ID,
+        workspacePaths: [sandboxDir],
+        cwd: sandboxDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { name: 'write_file', args: { Path: path.join(sandboxDir, 'src', 'blocked.js'), Content: '// x' } }
+      }),
+      encoding: 'utf8',
+      env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1' })
+    }));
+    assert.strictEqual(agyWriteGateOut.decision, 'deny');
+    assert.strictEqual(agyWriteGateOut.hookSpecificOutput, undefined);
+
     console.log('Node.js Hooks Pipeline Tests PASSED!');
   } finally {
     fs.rmSync(sandboxDir, { recursive: true, force: true });

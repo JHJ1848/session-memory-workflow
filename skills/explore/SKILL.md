@@ -1,12 +1,12 @@
 ---
 name: explore
-description: "只读澄清目标、调用链、业务逻辑、历史意图或依赖边界。"
+description: "只读确认代码问题、梳理业务逻辑、对照实现或结合代码核查查询与数据。"
 ---
 
 # 只读探索
 
-1. 用 [memory-get](../memory-get/SKILL.md) 取相关约束与历史，再沿真实入口、输入、调用链与状态核对事实。
-2. 按需检查外部组件与本地代码的边界。记录证据、未知项及能区分候选结论的下一步。
-3. 输出简短的现状、证据、未知项和建议。需进入实施时先对齐目标、白名单与授权，再用 [bugfix-dev](../bugfix-dev/SKILL.md)。
+1. 按问题选择[取证场景](references/exploration-playbook.md)。先确定要回答的具体问题，再从真实入口、分支或查询查起。在证据够回答时收束。
+2. 说明已确认的行为与依据。比较 A 和 B 时，逐项说明各自怎么实现。把源码可推导的行为、实际观察到的结果和未核实事项分开。证据不足时，只给一个最直接的验证点。
+3. 全程只读。涉及历史决策或项目约束时再读 [memory-get](../memory-get/SKILL.md)。经范围和授权确认后，实施交给 [bugfix-dev](../bugfix-dev/SKILL.md)。
 
-复杂场景选读[探索手册](references/exploration-playbook.md)或[报告卡](references/exploration-report-card.md)。
+默认简答。多模块结果需交接时，可用[报告卡](references/exploration-report-card.md)。

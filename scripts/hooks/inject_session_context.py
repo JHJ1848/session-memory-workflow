@@ -208,7 +208,20 @@ def detect_vendor_from_session_id(session_id: str, fallback_vendor: str = None) 
     return normalize_vendor(fallback_vendor)
 
 
-def resolve_target_vendor(payload, conversation_id):
+def is_registered_for_vendor(session_data, conversation_id, vendor):
+    normalized = normalize_vendor(vendor)
+    if not session_data or not conversation_id or not normalized:
+        return False
+    vendors = session_data.get("vendors") if isinstance(session_data, dict) else None
+    if isinstance(vendors, dict):
+        vendor_data = vendors.get(normalized)
+        return bool(vendor_data and not match_in_vendor_data(conversation_id, vendor_data).get("is_unregistered"))
+    return normalized == "antigravity" and not match_in_vendor_data(conversation_id, session_data).get("is_unregistered")
+
+
+def resolve_target_vendor(payload, conversation_id, declared_vendor=None):
+    if declared_vendor:
+        return normalize_vendor(declared_vendor)
     if payload.get("vendor"):
         return normalize_vendor(payload["vendor"])
     if os.environ.get("CODEX_THREAD_ID") and (not conversation_id or os.environ.get("CODEX_THREAD_ID") == conversation_id):
@@ -221,6 +234,11 @@ def resolve_target_vendor(payload, conversation_id):
         return "antigravity"
     if isinstance(conversation_id, str) and conversation_id.lower().startswith("sess_"):
         return None
+    if isinstance(payload, dict) and (
+        payload.get("hookEventName") == "PreInvocation"
+        or (payload.get("conversationId") and isinstance(payload.get("workspacePaths"), list))
+    ):
+        return "antigravity"
     return "antigravity" if isinstance(conversation_id, str) and not re.fullmatch(
         r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
         conversation_id,
@@ -615,20 +633,31 @@ def process_payload(payload, env=None, argv=None):
         ws_root = resolve_workspace(payload, env)
         declared_vendor = host_vendor.resolve_vendor(payload, env, argv)
 
+        is_agy_envelope = bool(
+            declared_vendor == "antigravity"
+            or payload.get("hookEventName") == "PreInvocation"
+            or (payload.get("conversationId") and isinstance(payload.get("workspacePaths"), list))
+        )
         is_zcode_protocol = bool(
             payload.get("requested_vendor") == "zcode"
+            or declared_vendor in ("zcode", "claude")
             or payload.get("hook_event_name")
-            or payload.get("hookEventName")
             or payload.get("requested_event")
             or ("--event" in argv)
-            or (payload.get("cwd") and not isinstance(payload.get("workspacePaths"), list))
             or env.get("CLAUDE_SESSION_ID")
             or env.get("CLAUDE_CODE_SESSION_ID")
             or env.get("ZCODE_SESSION_ID")
             or env.get("ZCODE_PROJECT_DIR")
             or env.get("CLAUDE_PROJECT_DIR")
             or (conversation_id and conversation_id.startswith("sess_"))
-            or declared_vendor in ("zcode", "claude")
+            or (
+                declared_vendor != "antigravity"
+                and not is_agy_envelope
+                and (
+                    payload.get("hookEventName")
+                    or (payload.get("cwd") and not isinstance(payload.get("workspacePaths"), list))
+                )
+            )
         )
 
         if is_zcode_protocol:
@@ -666,7 +695,7 @@ def process_payload(payload, env=None, argv=None):
             }
 
         # 默认 AGY 协议
-        target_vendor = resolve_target_vendor(payload, conversation_id)
+        target_vendor = resolve_target_vendor(payload, conversation_id, declared_vendor)
         if target_vendor == "codex":
             return {
                 "supported": False,
@@ -680,6 +709,23 @@ def process_payload(payload, env=None, argv=None):
         if not conversation_id and "ANTIGRAVITY_CONVERSATION_ID" in env:
             conversation_id = env["ANTIGRAVITY_CONVERSATION_ID"]
 
+        session_data = find_sessions_registry(ws_root, target_vendor or ("antigravity" if is_agy_envelope else None))
+        if not target_vendor and conversation_id and is_registered_for_vendor(session_data, conversation_id, "antigravity"):
+            target_vendor = "antigravity"
+        if (
+            target_vendor == "antigravity"
+            and not declared_vendor
+            and not payload.get("vendor")
+            and conversation_id
+            and (
+                is_registered_for_vendor(session_data, conversation_id, "codex")
+                or is_registered_for_vendor(session_data, conversation_id, "zcode")
+                or is_registered_for_vendor(session_data, conversation_id, "claude")
+            )
+            and not is_registered_for_vendor(session_data, conversation_id, "antigravity")
+        ):
+            target_vendor = None
+
         if not conversation_id or not target_vendor:
             return {"injectSteps": []}
 
@@ -687,7 +733,6 @@ def process_payload(payload, env=None, argv=None):
         if should_dedupe and not check_and_acquire_dedupe_lock(conversation_id):
             return {"injectSteps": []}
 
-        session_data = find_sessions_registry(ws_root, target_vendor)
         templates = find_prompt_templates(ws_root)
         active_todo = find_active_todo(ws_root, conversation_id)
 

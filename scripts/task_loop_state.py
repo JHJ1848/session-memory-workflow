@@ -27,7 +27,9 @@ topics.json 同构, 分区内为 { vendor, updated_at, topics: [...] }。
 
 import json
 import os
+import random
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -106,6 +108,16 @@ class VendorAmbiguousError(RuntimeError):
     def __init__(self, message="Ambiguous vendor environment: multiple vendors detected"):
         super().__init__(message)
         self.code = "TL_VENDOR_AMBIGUOUS"
+
+
+class StateLockedError(RuntimeError):
+    def __init__(self, state_file, lock_path, lock_owner):
+        super().__init__(
+            f"State file is locked: {state_file}.lock; verify the recorded owner has exited before removing a crash-leftover lock"
+        )
+        self.code = "TL_STATE_LOCKED"
+        self.lock_path = lock_path
+        self.lock_owner = lock_owner
 
 
 def detect_vendor(env=None, options=None):
@@ -462,7 +474,31 @@ def get_partition(file, vendor, options=None):
     return None
 
 
+def with_state_lock(file, update):
+    """Coordinate Python and Node writers through the same O_EXCL sidecar lock."""
+    resolved = os.path.abspath(file)
+    os.makedirs(os.path.dirname(resolved), exist_ok=True)
+    lock_path = resolved + ".lock"
+    descriptor = None
+    try:
+        descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise StateLockedError(resolved, lock_path, read_json(lock_path))
+    try:
+        owner = {"pid": os.getpid(), "created_at": now_iso(), "state_file": resolved}
+        os.write(descriptor, (json.dumps(owner, ensure_ascii=False) + "\n").encode("utf-8"))
+        return update()
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        os.unlink(lock_path)
+
+
 def write_partition(file, vendor, partition_data, options=None):
+    return with_state_lock(file, lambda: _write_partition_locked(file, vendor, partition_data, options))
+
+
+def _write_partition_locked(file, vendor, partition_data, options=None):
     options = options or {}
     v = normalize_vendor(vendor) or detect_vendor()
     if not v:

@@ -226,6 +226,6 @@ function main() {
 
 module.exports = {
   checkSession, findCodexProject, hasNestedThreadEvidence, isCodexPayload,
-  readTopLevelMeta, resolveSession, sessionHealth, warningTier
+  readTopLevelMeta, resolveSession, sessionHealth, warningTier, sharedWorktreeRoot
 };
 if (require.main === module) main();

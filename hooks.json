@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/hooks/inject_session_context.js",
+        "command": "node ./scripts/hooks/inject_session_context.js --vendor antigravity",
         "timeout": 5
       }
     ]
@@ -13,11 +13,11 @@
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "replace_file_content|write_to_file|multi_replace_file_content",
+        "matcher": "replace_file_content|write_to_file|multi_replace_file_content|write_file|edit_file|create_file|delete_file|mcp_agy-fast_fast_apply_edits",
         "hooks": [
           {
             "type": "command",
-            "command": "node ./scripts/hooks/enforce_allowlist.js",
+            "command": "node ./scripts/hooks/enforce_allowlist.js --vendor antigravity",
             "timeout": 5
           }
         ]

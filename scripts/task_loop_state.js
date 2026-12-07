@@ -311,6 +311,34 @@ function atomicWriteJson(file, data) {
   }
 }
 
+/**
+ * 在同一物理状态文件上独占执行同步读改写。锁占用时明确失败，不删除其他进程的锁。
+ * 所有参与者必须使用此入口；直接写文件的旧调用方不受该协作锁约束。
+ */
+function withStateLock(file, update) {
+  const resolved = path.resolve(file);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  const lockPath = resolved + '.lock';
+  let descriptor;
+  try {
+    descriptor = fs.openSync(lockPath, 'wx', 0o600);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const locked = new Error(`State file is locked: ${resolved}.lock; verify the recorded owner has exited before removing a crash-leftover lock`);
+    locked.code = 'TL_STATE_LOCKED';
+    locked.lock_path = lockPath;
+    locked.lock_owner = readJson(lockPath);
+    throw locked;
+  }
+  try {
+    fs.writeFileSync(descriptor, JSON.stringify({ pid: process.pid, created_at: nowIso(), state_file: resolved }) + '\n', 'utf8');
+    return update();
+  } finally {
+    fs.closeSync(descriptor);
+    fs.unlinkSync(lockPath);
+  }
+}
+
 /** 点路径取值: getDotPath(obj, "modules.hook.session_id") */
 function getDotPath(obj, dotPath) {
   if (!obj || !dotPath) return undefined;
@@ -407,6 +435,10 @@ function getPartition(file, vendor, options = {}) {
  * 返回写入后的完整 v5 文档。
  */
 function writePartition(file, vendor, partitionData, options = {}) {
+  return withStateLock(file, () => writePartitionLocked(file, vendor, partitionData, options));
+}
+
+function writePartitionLocked(file, vendor, partitionData, options) {
   const v = normalizeVendor(vendor) || detectVendor();
   if (!v) throw new Error('vendor 无法判定: 请显式传入 vendor 或设置宿主环境变量');
 
@@ -470,6 +502,7 @@ module.exports = {
   writePartition,
   readJson,
   atomicWriteJson,
+  withStateLock,
   validateStateDocument,
   resolveVendor,
   findRegisteredVendorBySessionId

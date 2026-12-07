@@ -357,6 +357,120 @@ class TestAntigravityHooks(unittest.TestCase):
         self.assertEqual(aliases.get("claude-code"), "claude")
         self.assertEqual(aliases.get("claudecode"), "claude")
 
+    def test_agy2_real_uuid_and_native_tools(self):
+        real_unreg_uuid = "11111111-2222-4333-8444-555555555555"
+        real_topic_uuid = "22222222-3333-4444-8555-666666666666"
+        sessions_path = os.path.join(self.agent_dir, "sessions.json")
+        with open(sessions_path, "r", encoding="utf-8") as f:
+            s_data = json.load(f)
+        s_data["sessions"].append({
+            "session_id": real_topic_uuid,
+            "title": "[钩子专题] AGY 2.0",
+            "module_key": "hook",
+            "memory_docs": ["docs/memory/hook.md"],
+            "is_main": False,
+        })
+        with open(sessions_path, "w", encoding="utf-8") as f:
+            json.dump(s_data, f, indent=2)
+
+        todo_path = os.path.join(self.agent_dir, "todo.json")
+        with open(todo_path, "r", encoding="utf-8") as f:
+            t_data = json.load(f)
+        t_data["items"].append({
+            "id": "TASK-AGY2-01",
+            "title": "验证 AGY 2.0 Hook",
+            "assignee_thread_id": real_topic_uuid,
+            "status": "in_progress",
+            "allowlist": ["docs/memory/hook.md", "scripts/hooks/"],
+        })
+        with open(todo_path, "w", encoding="utf-8") as f:
+            json.dump(t_data, f, indent=2)
+
+        inj_res = process_inject_payload({
+            "conversationId": real_topic_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreInvocation",
+            "invocationNum": 1,
+            "isTest": True,
+        }, env={}, argv=["inject_session_context.py"])
+        self.assertIn("injectSteps", inj_res)
+        self.assertEqual(len(inj_res["injectSteps"]), 1)
+        self.assertIn(real_topic_uuid, inj_res["injectSteps"][0]["ephemeralMessage"])
+
+        unreg_res = process_inject_payload({
+            "conversationId": real_unreg_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreInvocation",
+            "invocationNum": 1,
+            "isTest": True,
+        }, env={}, argv=["inject_session_context.py", "--vendor", "antigravity"])
+        self.assertEqual(len(unreg_res["injectSteps"]), 1)
+        self.assertIn("未注册会话", unreg_res["injectSteps"][0]["ephemeralMessage"])
+
+        write_deny = process_allowlist_payload({
+            "conversationId": real_topic_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": os.path.join(self.temp_dir, "src", "forbidden.py"), "Content": "# x"},
+            },
+        }, env={}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
+        self.assertEqual(write_deny["decision"], "deny")
+        self.assertNotIn("hookSpecificOutput", write_deny)
+
+        edit_allow = process_allowlist_payload({
+            "conversationId": real_topic_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "edit_file",
+                "args": {"Path": os.path.join(self.temp_dir, "scripts", "hooks", "ok.py")},
+            },
+        }, env={}, argv=["enforce_allowlist.py"])
+        self.assertEqual(edit_allow["decision"], "allow")
+
+        batch_deny = process_allowlist_payload({
+            "conversationId": real_topic_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "mcp_agy-fast_fast_apply_edits",
+                "args": {
+                    "cwd": self.temp_dir,
+                    "edits": [
+                        {"path": "scripts/hooks/ok.py"},
+                        {"path": "src/sneaky_out_of_allowlist.py"},
+                    ],
+                },
+            },
+        }, env={}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
+        self.assertEqual(batch_deny["decision"], "deny")
+        self.assertIn("sneaky_out_of_allowlist.py", batch_deny["reason"])
+
+        batch_allow = process_allowlist_payload({
+            "conversationId": real_topic_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "mcp_agy-fast_fast_apply_edits",
+                "args": {
+                    "cwd": self.temp_dir,
+                    "edits": [
+                        {"path": "scripts/hooks/ok.py"},
+                        {"path": "docs/memory/hook.md"},
+                    ],
+                },
+            },
+        }, env={}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
+        self.assertEqual(batch_allow["decision"], "allow")
+
 
 if __name__ == "__main__":
     unittest.main()

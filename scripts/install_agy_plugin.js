@@ -11,10 +11,10 @@
  *    - 自动排查并清理历史遗留的 ~/.gemini/config/skills/task-loop (旧技能冲突);
  *    - 严禁触碰或删除持久化数据目录 ~/.gemini/antigravity/plugin_data/ 与项目 .agents/。
  * 2. 白名单快照同步:
- *    - dirs : skills, rules, scripts, templates, references, config, assets, .claude-plugin
+ *    - dirs : skills, rules, scripts, templates, references, config, contracts, hooks, assets, .claude-plugin
  *    - files: plugin.json, hooks.json, marketplace.json, SKILL.md, README.md, LICENSE
  * 3. 插件健康校验 (Validation):
- *    - 验证 5 大核心 Skill (task-loop, session-control, subagent, init, new-session);
+ *    - 验证合并后全部核心 Skills（含 task-loop, session-control, subagent, init, new-session, memory-get, memory-put, memory-init, project-memory 等）;
  *    - 验证 2 大核心 Hook (session-context-injector, allowlist-safety-gate);
  *    - 若系统已安装 agy CLI，尝试调用 agy plugin validate 进行官方验证。
  *
@@ -31,10 +31,21 @@ const { spawnSync } = require('child_process');
 
 const COPY_DIRS = [
   'skills', 'rules', 'scripts', 'templates', 'references',
-  'config', 'assets', '.claude-plugin'
+  'config', 'contracts', 'hooks', 'assets', '.claude-plugin'
 ];
 const COPY_FILES = ['plugin.json', 'hooks.json', 'marketplace.json', 'SKILL.md', 'README.md', 'LICENSE'];
-const REQUIRED_SKILLS = ['task-loop', 'session-control', 'subagent', 'init', 'new-session'];
+const REQUIRED_SKILLS = [
+  'task-loop', 'session-control', 'subagent', 'init', 'session-init',
+  'new-session', 'rebuild-session', 'create-task', 'discuss',
+  'workflow', 'explore', 'bugfix-dev',
+  'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
+];
+const LEGACY_PLUGIN_OWNED_SKILLS = [
+  'hook', 'task-loop', 'session-control', 'subagent', 'init', 'session-init',
+  'new-session', 'rebuild-session', 'create-task', 'discuss',
+  'workflow', 'explore', 'bugfix-dev',
+  'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
+];
 const JUNK_ENTRY_NAMES = new Set(['__pycache__', '.idea', '.DS_Store', 'tests']);
 
 function readJson(file) {
@@ -72,21 +83,24 @@ function assertNoOverlap(sourceRoot, destRoot) {
   }
 }
 
-function detectLegacyDeadlocks(pluginName) {
+function detectLegacyDeadlocks(pluginName, options) {
+  options = options || {};
   const deadlocks = [];
   const home = os.homedir();
 
   // 1. 旧版硬编码插件目录 (导致双副本死锁)
-  const legacyPluginDir = path.join(home, '.gemini', 'antigravity', 'plugins', pluginName);
-  if (fs.existsSync(legacyPluginDir)) {
-    deadlocks.push({
-      type: 'legacy_plugin_dir',
-      path: legacyPluginDir,
-      description: '历史旧版插件目录 (优先加载会导致更新不生效，需清理)'
-    });
+  for (const legacyName of new Set([pluginName, 'jiaohuan-dev'])) {
+    const legacyPluginDir = path.join(home, '.gemini', 'antigravity', 'plugins', legacyName);
+    if (fs.existsSync(legacyPluginDir)) {
+      deadlocks.push({
+        type: 'legacy_plugin_dir',
+        path: legacyPluginDir,
+        description: `历史旧版插件目录 ${legacyName} (优先加载会导致更新不生效，需清理)`
+      });
+    }
   }
 
-  // 2. 旧版独立技能目录
+  // 2. 旧版独立技能与旧插件包目录
   const legacySkillDir = path.join(home, '.gemini', 'config', 'skills', pluginName);
   if (fs.existsSync(legacySkillDir)) {
     deadlocks.push({
@@ -94,6 +108,58 @@ function detectLegacyDeadlocks(pluginName) {
       path: legacySkillDir,
       description: '历史旧版独立 Skill 目录 (可能覆盖插件内置技能，需清理)'
     });
+  }
+
+  // 自定义 --dest（如单元测试沙箱）时跳过全局宿主目录清理，避免影响真实环境
+  if (options.destRoot) {
+    return deadlocks;
+  }
+
+  // 3. 已合入 task-loop 的旧 jiaohuan-dev 全局插件目录
+  const legacyMergedPlugin = path.join(home, '.gemini', 'config', 'plugins', 'jiaohuan-dev');
+  if (fs.existsSync(legacyMergedPlugin)) {
+    deadlocks.push({
+      type: 'legacy_merged_plugin',
+      path: legacyMergedPlugin,
+      description: '旧版 jiaohuan-dev 插件已合并进 task-loop，需清理以防冲突'
+    });
+  }
+
+  // 4. ~/.agents/plugins/ 与工作区 .agents/plugins/ 中的旧插件遮蔽副本
+  const globalAgentsPlugin = path.join(home, '.agents', 'plugins', pluginName);
+  if (fs.existsSync(globalAgentsPlugin)) {
+    deadlocks.push({
+      type: 'legacy_agents_plugin',
+      path: globalAgentsPlugin,
+      description: '~/.agents/plugins 中的旧版插件副本 (会遮蔽 ~/.gemini/config/plugins，需清理)'
+    });
+  }
+
+  if (options.sourceRoot) {
+    const wsPluginsDir = path.join(path.resolve(options.sourceRoot), '.agents', 'plugins');
+    if (fs.existsSync(wsPluginsDir)) {
+      for (const entry of fs.readdirSync(wsPluginsDir)) {
+        if (entry === pluginName || entry.startsWith(`${pluginName}.bak.`)) {
+          deadlocks.push({
+            type: 'workspace_shadow_plugin',
+            path: path.join(wsPluginsDir, entry),
+            description: '工作区 .agents/plugins 旧副本或备份 (Priority 1 会静音遮蔽全局新插件)'
+          });
+        }
+      }
+    }
+  }
+
+  // 5. ~/.agents/skills/ 中与插件同名的散落旧版 Skill（含已退役的 hook）
+  for (const skillName of LEGACY_PLUGIN_OWNED_SKILLS) {
+    const looseSkill = path.join(home, '.agents', 'skills', skillName);
+    if (fs.existsSync(looseSkill)) {
+      deadlocks.push({
+        type: 'legacy_loose_skill',
+        path: looseSkill,
+        description: `~/.agents/skills/${skillName} 散落旧副本（已由插件统一承载，散落目录会遮蔽新版）`
+      });
+    }
   }
 
   return deadlocks;
@@ -181,7 +247,10 @@ function installAgyPlugin(options) {
   assertNoOverlap(root, dest);
 
   const dryRun = options.check === true;
-  const deadlocks = detectLegacyDeadlocks(pluginName);
+  const deadlocks = detectLegacyDeadlocks(pluginName, {
+    sourceRoot: root,
+    destRoot: options.destRoot
+  });
   const cleanedDeadlocks = [];
 
   const copiedDirs = [];
@@ -331,7 +400,7 @@ function printReport(res) {
 
   console.log('\n[插件健康校验 (Plugin Health Check)]:');
   if (res.validation.valid) {
-    console.log('  ✔ 核心 Manifest、2 大 Hooks 与 5 大 Skills 结构完整无损！');
+    console.log(`  ✔ 核心 Manifest、2 大 Hooks 与全部 ${REQUIRED_SKILLS.length} 个 Skills 结构完整无损！`);
   } else {
     console.log('  ✖ 发现异常项:');
     res.validation.issues.forEach(issue => console.log(`    - ${issue}`));

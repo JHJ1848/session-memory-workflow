@@ -350,6 +350,115 @@ function testHooks() {
     assert.strictEqual(VENDOR_ALIASES['claude-code'], 'claude');
     assert.strictEqual(VENDOR_ALIASES.claudecode, 'claude');
 
+    // 2.11 AGY 2.0 Runtime Envelope: hookEventName + real UUID + write_file / edit_file / mcp_agy-fast_fast_apply_edits
+    const realMainUuid = '11111111-2222-4333-8444-555555555555';
+    const realTopicUuid = '22222222-3333-4444-8555-666666666666';
+    const agy2Sessions = JSON.parse(fs.readFileSync(path.join(agentDir, 'sessions.json'), 'utf8'));
+    agy2Sessions.sessions.push({
+      session_id: realTopicUuid,
+      title: '[钩子专题] AGY 2.0',
+      module_key: 'hook',
+      memory_docs: ['docs/memory/hook.md'],
+      is_main: false
+    });
+    fs.writeFileSync(path.join(agentDir, 'sessions.json'), JSON.stringify(agy2Sessions, null, 2), 'utf8');
+    fs.writeFileSync(path.join(agentDir, 'todo.json'), JSON.stringify({
+      items: [
+        ...todoData.items,
+        {
+          id: 'TASK-AGY2-01',
+          title: '验证 AGY 2.0 Hook',
+          assignee_thread_id: realTopicUuid,
+          status: 'in_progress',
+          allowlist: ['docs/memory/hook.md', 'scripts/hooks/']
+        }
+      ]
+    }, null, 2), 'utf8');
+
+    const agy2PreInvRes = processInjectPayload({
+      conversationId: realTopicUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreInvocation',
+      invocationNum: 1,
+      isTest: true
+    }, {}, ['node', 'inject_session_context.js']);
+    assert.ok(Array.isArray(agy2PreInvRes.injectSteps) && agy2PreInvRes.injectSteps.length === 1, 'AGY 2.0 real UUID with hookEventName=PreInvocation must emit injectSteps');
+    assert.ok(agy2PreInvRes.injectSteps[0].ephemeralMessage.includes(realTopicUuid));
+
+    const agy2UnregRes = processInjectPayload({
+      conversationId: realMainUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreInvocation',
+      invocationNum: 1,
+      isTest: true
+    }, {}, ['node', 'inject_session_context.js', '--vendor', 'antigravity']);
+    assert.ok(Array.isArray(agy2UnregRes.injectSteps) && agy2UnregRes.injectSteps.length === 1, 'Unregistered AGY 2.0 UUID with --vendor antigravity must emit injectSteps');
+    assert.ok(agy2UnregRes.injectSteps[0].ephemeralMessage.includes('未注册会话'));
+
+    const agy2WriteDeny = processAllowlistPayload({
+      conversationId: realTopicUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: {
+        name: 'write_file',
+        args: { Path: path.join(tempDir, 'src', 'forbidden.js'), Content: '// x' }
+      }
+    }, {}, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
+    assert.strictEqual(agy2WriteDeny.decision, 'deny');
+    assert.strictEqual(agy2WriteDeny.hookSpecificOutput, undefined, 'AGY PreToolUse must return AGY schema, not hookSpecificOutput');
+
+    const agy2EditAllow = processAllowlistPayload({
+      conversationId: realTopicUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: {
+        name: 'edit_file',
+        args: { Path: path.join(tempDir, 'scripts', 'hooks', 'ok.js'), Target: 'a', Replacement: 'b' }
+      }
+    }, {}, ['node', 'enforce_allowlist.js']);
+    assert.strictEqual(agy2EditAllow.decision, 'allow');
+
+    const agy2BatchDeny = processAllowlistPayload({
+      conversationId: realTopicUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: {
+        name: 'mcp_agy-fast_fast_apply_edits',
+        args: {
+          cwd: tempDir,
+          edits: [
+            { path: 'scripts/hooks/ok.js' },
+            { path: 'src/sneaky_out_of_allowlist.js' }
+          ]
+        }
+      }
+    }, {}, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
+    assert.strictEqual(agy2BatchDeny.decision, 'deny');
+    assert.ok(agy2BatchDeny.reason.includes('sneaky_out_of_allowlist.js'));
+
+    const agy2BatchAllow = processAllowlistPayload({
+      conversationId: realTopicUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: {
+        name: 'mcp_agy-fast_fast_apply_edits',
+        args: {
+          cwd: tempDir,
+          edits: [
+            { path: 'scripts/hooks/ok.js' },
+            { path: 'docs/memory/hook.md' }
+          ]
+        }
+      }
+    }, {}, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
+    assert.strictEqual(agy2BatchAllow.decision, 'allow');
+
     console.log('All Node.js Hook Unit Tests PASSED!');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

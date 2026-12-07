@@ -10,6 +10,7 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
 
 - **Codex 宿主**提供会话操作。`create_thread` 创建会话，`send_message_to_thread` 向已有长期专题派单，`wait_threads` 获取结果。一个 `UserPromptSubmit` Hook 核对会话登记，按条件提供 Main 派单提示和长会话健康提醒。
 - **会话入口**由 `session-init` 注册主会话并对齐专题，旧 `init` 保留兼容入口。`new-session` 先查现有可续接绑定。Codex 以宿主返回的正式 `threadId` 落绑定，排队回执继续等待正式 ID。
+- **Codex 会话重建**使用 `rebuild-session`，根据旧转录与项目记忆交接，创建同名会话。验证新绑定后归档旧会话。初始化的主会话统一命名为 `[Main] <项目显示名>`。
 - **独立任务**由 `create-task` 定界。用户可以在当前会话开任务，也可以明确要求向已有长期专题派单。每项任务有单独的上下文、目标、文件白名单和验收条件。专题负责实施和回传，主会话负责核验。默认用宿主发信协作，文件调度模式可另行启用队列与租约。
 
 ### 项目记忆与数据归属
@@ -105,7 +106,7 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
 ## [Structure] 项目结构
 
 ```text
-task-loop/
+session-memory-workflow/
 ├── plugin.json              # Antigravity Plugin 核心声明清单
 ├── hooks.json               # 插件钩子管道配置 (PreInvocation / PreToolUse)
 ├── SKILL.md                 # Agent 核心 Skill 说明与规范
@@ -150,20 +151,20 @@ task-loop/
 
 ### [Quick Start & Multi-Vendor Installation] 多厂商一键集成指南
 
-`task-loop` 提供了业界最通用的多厂商插件规范，全面支持 **Claude Code**、**Google Antigravity**、**ZCode (Z.ai)** 与 **OpenAI Codex** 四大主流宿主。支持直接通过 GitHub 仓库地址 (`https://github.com/JHJ1848/task-loop`) 或本地一键脚本完成安装。
+`task-loop` 提供了业界最通用的多厂商插件规范，全面支持 **Claude Code**、**Google Antigravity**、**ZCode (Z.ai)** 与 **OpenAI Codex** 四大主流宿主。支持直接通过 GitHub 仓库地址 (`https://github.com/JHJ1848/session-memory-workflow`) 或本地一键脚本完成安装。
 
 ```json
 [
   {
     "vendor": "Claude Code",
     "method": "Git 市场一键添加",
-    "command": "claude plugin marketplace add https://github.com/JHJ1848/task-loop.git\nclaude plugin install task-loop@task-loop",
+    "command": "claude plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git\nclaude plugin install task-loop@task-loop",
     "notes": "原生读取 .claude-plugin/marketplace.json 与 marketplace.json 清单"
   },
   {
     "vendor": "Google Antigravity (AGY)",
     "method": "一键脚本同步 / agy CLI",
-    "command": "node scripts/install_agy_plugin.js\n# 或 agy plugin install https://github.com/JHJ1848/task-loop.git",
+    "command": "node scripts/install_agy_plugin.js\n# 或 agy plugin install https://github.com/JHJ1848/session-memory-workflow.git",
     "notes": "自动清理历史双副本死锁并校验 6 Skills + 2 Hooks 完整性"
   },
   {
@@ -175,7 +176,7 @@ task-loop/
   {
     "vendor": "OpenAI Codex",
     "method": "GitHub 市场安装",
-    "command": "codex plugin marketplace add https://github.com/JHJ1848/task-loop.git\ncodex plugin add task-loop@task-loop --json",
+    "command": "codex plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git\ncodex plugin add task-loop@task-loop --json",
     "notes": "更新时先刷新 task-loop 市场，再安装最新快照中的插件"
   }
 ]
@@ -185,7 +186,7 @@ task-loop/
 Claude Code 原生支持基于 Git 的通用插件市场规范（依赖仓库根目录与 `.claude-plugin/` 下的 `marketplace.json`）：
 ```bash
 # 1. 添加 task-loop 插件市场源
-claude plugin marketplace add https://github.com/JHJ1848/task-loop.git
+claude plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git
 
 # 2. 安装并启用 task-loop 插件
 claude plugin install task-loop@task-loop
@@ -218,7 +219,7 @@ node scripts/install_zcode_plugin.js
 **从 GitHub 安装 `task-loop`**
 
 ```bash
-codex plugin marketplace add https://github.com/JHJ1848/task-loop.git
+codex plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git
 codex plugin add task-loop@task-loop --json
 ```
 
@@ -248,7 +249,7 @@ codex plugin list --marketplace session-memory-workflow-candidate --json
 
 `--check` 核对候选清单、Hook、Skill 入口和本地引用，回执列出入口及描述的 UTF-8 字节数。`init` 和 `project-memory` 保留在候选包中，Codex 用户可通过 `$` 点名调用。
 
-合并候选当前从本地市场安装。GitHub 安装命令以 [GitHub 市场清单](https://github.com/JHJ1848/task-loop/blob/master/.claude-plugin/marketplace.json) 实际提供的插件名为准。验收候选的主会话提示时，在测试环境中仅启用一套提供该提示的 Hook。
+合并候选当前从本地市场安装。GitHub 安装命令以 [GitHub 市场清单](https://github.com/JHJ1848/session-memory-workflow/blob/master/.claude-plugin/marketplace.json) 实际提供的插件名为准。验收候选的主会话提示时，在测试环境中仅启用一套提供该提示的 Hook。
 
 ---
 

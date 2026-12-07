@@ -194,13 +194,27 @@ function detectVendorFromSessionId(sessionId, fallbackVendor) {
   return normalizeVendor(fallbackVendor);
 }
 
-function resolveTargetVendor(payload, conversationId) {
+function isRegisteredForVendor(sessionData, conversationId, vendor) {
+  const normalized = normalizeVendor(vendor);
+  if (!sessionData || !conversationId || !normalized) return false;
+  if (sessionData.vendors && typeof sessionData.vendors === 'object') {
+    const vendorData = sessionData.vendors[normalized];
+    return Boolean(vendorData && !matchInVendorData(conversationId, vendorData).is_unregistered);
+  }
+  return normalized === 'antigravity' && !matchInVendorData(conversationId, sessionData).is_unregistered;
+}
+
+function resolveTargetVendor(payload, conversationId, declaredVendor) {
+  if (declaredVendor) return normalizeVendor(declaredVendor);
   if (payload && payload.vendor) return normalizeVendor(payload.vendor);
   if (process.env.CODEX_THREAD_ID && (!conversationId || process.env.CODEX_THREAD_ID === conversationId)) return 'codex';
   if (process.env.CODEX_SESSION_ID && (!conversationId || process.env.CODEX_SESSION_ID === conversationId)) return 'codex';
   if (process.env.ZCODE_SESSION_ID && (!conversationId || process.env.ZCODE_SESSION_ID === conversationId)) return 'zcode';
   if (process.env.ANTIGRAVITY_CONVERSATION_ID && (!conversationId || process.env.ANTIGRAVITY_CONVERSATION_ID === conversationId)) return 'antigravity';
   if (typeof conversationId === 'string' && /^sess_/i.test(conversationId)) return null;
+  if (payload && (payload.hookEventName === 'PreInvocation' || (payload.conversationId && Array.isArray(payload.workspacePaths)))) {
+    return 'antigravity';
+  }
   return typeof conversationId === 'string' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)
     ? 'antigravity'
     : null;
@@ -632,18 +646,25 @@ function processPayload(payload, env, argv) {
     const wsRoot = resolveWorkspace(payload, env);
     const declaredVendor = hostVendor.resolveVendor(payload, env, argv);
 
-    // 协议识别: 若存在 hook_event_name 或 hookEventName 或 CLI 参数含 --event 或 session_id 形如 sess_*，或传入 cwd 且无 workspacePaths，判定为 ZCode/Claude Code 模式
+    // 协议识别: ZCode/Claude 适配信号优先；Antigravity 宿主会随 workspacePaths 附带 camelCase 的 hookEventName (PreInvocation) 与 cwd，不得误判为 ZCode
+    const isAgyEnvelope = Boolean(
+      declaredVendor === 'antigravity' ||
+      payload.hookEventName === 'PreInvocation' ||
+      (payload.conversationId && Array.isArray(payload.workspacePaths))
+    );
     const isZcodeProtocol = Boolean(
       payload.requested_vendor === 'zcode' ||
+      declaredVendor === 'zcode' ||
+      declaredVendor === 'claude' ||
       payload.hook_event_name ||
-      payload.hookEventName ||
       payload.requested_event ||
       (argv && argv.includes('--event')) ||
-      (payload.cwd && !Array.isArray(payload.workspacePaths)) ||
       (env && (env.CLAUDE_SESSION_ID || env.CLAUDE_CODE_SESSION_ID || env.ZCODE_SESSION_ID || env.ZCODE_PROJECT_DIR || env.CLAUDE_PROJECT_DIR)) ||
       (conversationId && conversationId.startsWith('sess_')) ||
-      declaredVendor === 'zcode' ||
-      declaredVendor === 'claude'
+      (declaredVendor !== 'antigravity' && !isAgyEnvelope && (
+        payload.hookEventName ||
+        (payload.cwd && !Array.isArray(payload.workspacePaths))
+      ))
     );
 
     if (isZcodeProtocol) {
@@ -684,7 +705,7 @@ function processPayload(payload, env, argv) {
     }
 
     // 默认 AGY 协议
-    const targetVendor = resolveTargetVendor(payload, conversationId);
+    let targetVendor = resolveTargetVendor(payload, conversationId, declaredVendor);
     if (targetVendor === 'codex') {
       return {
         supported: false,
@@ -700,6 +721,25 @@ function processPayload(payload, env, argv) {
       conversationId = env.ANTIGRAVITY_CONVERSATION_ID;
     }
 
+    const sessionData = findSessionsRegistry(wsRoot, targetVendor || (isAgyEnvelope ? 'antigravity' : null));
+    if (!targetVendor && conversationId && isRegisteredForVendor(sessionData, conversationId, 'antigravity')) {
+      targetVendor = 'antigravity';
+    }
+    if (
+      targetVendor === 'antigravity' &&
+      !declaredVendor &&
+      !payload.vendor &&
+      conversationId &&
+      (
+        isRegisteredForVendor(sessionData, conversationId, 'codex') ||
+        isRegisteredForVendor(sessionData, conversationId, 'zcode') ||
+        isRegisteredForVendor(sessionData, conversationId, 'claude')
+      ) &&
+      !isRegisteredForVendor(sessionData, conversationId, 'antigravity')
+    ) {
+      targetVendor = null;
+    }
+
     if (!conversationId || !targetVendor) {
       return { injectSteps: [] };
     }
@@ -711,7 +751,6 @@ function processPayload(payload, env, argv) {
       return { injectSteps: [] };
     }
 
-    const sessionData = findSessionsRegistry(wsRoot, targetVendor);
     const templates = findPromptTemplates(wsRoot);
     const activeTodo = findActiveTodo(wsRoot, conversationId);
 

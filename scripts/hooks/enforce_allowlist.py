@@ -202,16 +202,30 @@ def resolve_workspace_root(workspace_paths):
     return os.getcwd()
 
 
-def extract_target_file(tool_name, args):
+def extract_target_files(tool_name, args):
     if not args or not isinstance(args, dict):
-        return None
+        return []
+
+    lower_tool = str(tool_name or "").lower()
+    if lower_tool == "mcp_agy-fast_fast_apply_edits":
+        edits = args.get("edits")
+        if not isinstance(edits, list):
+            return []
+        base_cwd = args.get("cwd") if isinstance(args.get("cwd"), str) and args.get("cwd") else None
+        targets = []
+        for entry in edits:
+            if isinstance(entry, dict) and isinstance(entry.get("path"), str) and entry["path"].strip():
+                raw = entry["path"].strip()
+                targets.append(os.path.abspath(os.path.join(base_cwd, raw)) if (base_cwd and not os.path.isabs(raw)) else raw)
+        return targets
 
     write_tools = [
-        # Antigravity native file-modification tools
+        # Antigravity native file-modification tools (Classic IDE + AGY 2.0)
         "write_to_file",
         "replace_file_content",
         "multi_replace_file_content",
         "create_file",
+        "write_file",
         "edit_file",
         "delete_file",
         # ZCode / Claude-Code-style file-modification tools
@@ -221,10 +235,25 @@ def extract_target_file(tool_name, args):
         "notebookedit"
     ]
 
-    if str(tool_name).lower() not in write_tools:
-        return None
+    if lower_tool not in write_tools:
+        return []
 
-    return args.get("TargetFile") or args.get("FilePath") or args.get("target_file") or args.get("target_path") or args.get("path")
+    single = (
+        args.get("TargetFile")
+        or args.get("FilePath")
+        or args.get("Path")
+        or args.get("target_file")
+        or args.get("target_path")
+        or args.get("file_path")
+        or args.get("filePath")
+        or args.get("path")
+    )
+    return [single] if single else []
+
+
+def extract_target_file(tool_name, args):
+    targets = extract_target_files(tool_name, args)
+    return targets[0] if targets else None
 
 
 def find_allowlist_for_session(ws_root, conversation_id):
@@ -498,6 +527,8 @@ def normalize_tool_call(payload):
         if args.get("TargetFile") is not None
         else args.get("FilePath")
         if args.get("FilePath") is not None
+        else args.get("Path")
+        if args.get("Path") is not None
         else args.get("file_path")
         if args.get("file_path") is not None
         else args.get("filePath")
@@ -539,13 +570,15 @@ def process_payload(payload, env=None, argv=None):
         if not isinstance(payload, dict):
             payload = {}
 
-        is_zcode_protocol = bool(
+        declared_vendor = host_vendor.resolve_vendor(payload, env, argv) if hasattr(host_vendor, "resolve_vendor") else None
+        has_zcode_tool_shape = bool(
             payload.get("tool_name")
             or payload.get("toolName")
             or payload.get("hook_event_name") == "PreToolUse"
-            or payload.get("hookEventName") == "PreToolUse"
+            or (payload.get("hookEventName") == "PreToolUse" and not payload.get("toolCall"))
             or (payload.get("cwd") and not payload.get("toolCall") and not isinstance(payload.get("workspacePaths"), list))
         )
+        is_zcode_protocol = False if declared_vendor == "antigravity" else has_zcode_tool_shape
 
         tool_call = normalize_tool_call(payload)
         if not tool_call or not isinstance(tool_call, dict):
@@ -555,21 +588,28 @@ def process_payload(payload, env=None, argv=None):
         if not tool_name:
             return {} if is_zcode_protocol else {"decision": "allow"}
 
-        target_file = extract_target_file(tool_name, tool_call.get("args"))
-        if not target_file:
+        target_files = extract_target_files(tool_name, tool_call.get("args"))
+        if not target_files:
             return {} if is_zcode_protocol else {"decision": "allow"}
 
         ws_root = resolve_workspace(payload, env)
         conversation_id = extract_session_id(payload, env)
-
-        norm_target = normalize_path(target_file if os.path.isabs(target_file) else os.path.join(ws_root, target_file))
         norm_ws_root = normalize_path(ws_root)
-        if not has_governance_basis(ws_root) or is_project_external_path(norm_target, norm_ws_root):
+
+        if not has_governance_basis(ws_root):
             return {} if is_zcode_protocol else {"decision": "allow"}
 
-        declared_vendor = host_vendor.resolve_vendor(payload, env, argv) if hasattr(host_vendor, "resolve_vendor") else None
-        vendor = detect_vendor(conversation_id, payload.get("vendor") or declared_vendor)
-        session_data = find_sessions_registry(ws_root, vendor)
+        governed_targets = []
+        for target_file in target_files:
+            norm_target = normalize_path(target_file if os.path.isabs(target_file) else os.path.join(ws_root, target_file))
+            if not is_project_external_path(norm_target, norm_ws_root):
+                governed_targets.append((target_file, norm_target))
+        if not governed_targets:
+            return {} if is_zcode_protocol else {"decision": "allow"}
+
+        vendor = detect_vendor(conversation_id, declared_vendor)
+        registry_hint = vendor or ("antigravity" if (not is_zcode_protocol and isinstance(payload.get("workspacePaths"), list)) else None)
+        session_data = find_sessions_registry(ws_root, registry_hint)
         if not payload.get("vendor") and not vendor and conversation_id and is_registered_for_vendor(session_data, conversation_id, "antigravity"):
             vendor = "antigravity"
         if vendor == "codex":
@@ -587,9 +627,10 @@ def process_payload(payload, env=None, argv=None):
         is_main_session = check_is_main_session(session_data, conversation_id, vendor)
 
         if is_main_session:
-            if not is_governance_or_state_file(norm_target, norm_ws_root):
-                reason = f"[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 ({target_file})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。"
-                return format_deny(reason, is_zcode_protocol)
+            for target_file, norm_target in governed_targets:
+                if not is_governance_or_state_file(norm_target, norm_ws_root):
+                    reason = f"[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 ({target_file})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。"
+                    return format_deny(reason, is_zcode_protocol)
             return {} if is_zcode_protocol else {"decision": "allow"}
 
         allowlist = find_allowlist_for_session(ws_root, conversation_id)
@@ -597,15 +638,16 @@ def process_payload(payload, env=None, argv=None):
             reason = "[task-loop PreToolUse DENY] File writes require a non-empty dispatched allowlist."
             return format_deny(reason, is_zcode_protocol)
 
-        if not is_path_allowed(target_file, allowlist, ws_root):
-            main_thread_id = extract_main_thread_id(session_data, vendor) or "<main_thread_id>"
-            req_json = json.dumps({
-                "type": "ALLOWLIST_EXPANSION_REQUEST",
-                "target_files": [target_file],
-                "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"
-            }, indent=2, ensure_ascii=False)
-            reason = f"[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '{target_file}' 不在当前任务白名单 (Allowlist: [{', '.join(allowlist)}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('{main_thread_id}', '{req_json}')"
-            return format_deny(reason, is_zcode_protocol)
+        for target_file, _ in governed_targets:
+            if not is_path_allowed(target_file, allowlist, ws_root):
+                main_thread_id = extract_main_thread_id(session_data, vendor) or "<main_thread_id>"
+                req_json = json.dumps({
+                    "type": "ALLOWLIST_EXPANSION_REQUEST",
+                    "target_files": [target_file],
+                    "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"
+                }, indent=2, ensure_ascii=False)
+                reason = f"[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '{target_file}' 不在当前任务白名单 (Allowlist: [{', '.join(allowlist)}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('{main_thread_id}', '{req_json}')"
+                return format_deny(reason, is_zcode_protocol)
 
         return {} if is_zcode_protocol else {"decision": "allow"}
     except Exception:

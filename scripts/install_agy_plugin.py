@@ -12,10 +12,10 @@
    - 自动排查并清理历史遗留的 ~/.gemini/config/skills/task-loop (旧技能冲突);
    - 严禁触碰或删除持久化数据目录 ~/.gemini/antigravity/plugin_data/ 与项目 .agents/。
 2. 白名单快照同步:
-   - dirs : skills, rules, scripts, templates, references, config, assets, .claude-plugin
+   - dirs : skills, rules, scripts, templates, references, config, contracts, hooks, assets, .claude-plugin
    - files: plugin.json, hooks.json, marketplace.json, SKILL.md, README.md, LICENSE
 3. 插件健康校验 (Validation):
-   - 验证 5 大核心 Skill (task-loop, session-control, subagent, init, new-session);
+   - 验证合并后全部 17 个核心 Skills（含 memory-get, memory-put, memory-init, project-memory 等）;
    - 验证 2 大核心 Hook (session-context-injector, allowlist-safety-gate);
    - 若系统已安装 agy CLI，尝试调用 agy plugin validate 进行官方验证。
 """
@@ -35,10 +35,21 @@ if hasattr(sys.stderr, 'reconfigure'):
 
 COPY_DIRS = [
     'skills', 'rules', 'scripts', 'templates', 'references',
-    'config', 'assets', '.claude-plugin'
+    'config', 'contracts', 'hooks', 'assets', '.claude-plugin'
 ]
 COPY_FILES = ['plugin.json', 'hooks.json', 'marketplace.json', 'SKILL.md', 'README.md', 'LICENSE']
-REQUIRED_SKILLS = ['task-loop', 'session-control', 'subagent', 'init', 'new-session']
+REQUIRED_SKILLS = [
+    'task-loop', 'session-control', 'subagent', 'init', 'session-init',
+    'new-session', 'rebuild-session', 'create-task', 'discuss',
+    'workflow', 'explore', 'bugfix-dev',
+    'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
+]
+LEGACY_PLUGIN_OWNED_SKILLS = [
+    'hook', 'task-loop', 'session-control', 'subagent', 'init', 'session-init',
+    'new-session', 'rebuild-session', 'create-task', 'discuss',
+    'workflow', 'explore', 'bugfix-dev',
+    'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
+]
 JUNK_ENTRY_NAMES = {'__pycache__', '.idea', '.DS_Store', 'tests'}
 
 
@@ -73,18 +84,19 @@ def assert_no_overlap(source_root, dest_root):
         raise RuntimeError(f"目标目录 ({d}) 与源仓库 ({s}) 存在包含关系，拒绝安装以免自吞。")
 
 
-def detect_legacy_deadlocks(plugin_name):
+def detect_legacy_deadlocks(plugin_name, source_root=None, dest_root=None):
     deadlocks = []
     home = os.path.expanduser('~')
 
     # 1. 旧版硬编码插件目录 (导致双副本死锁)
-    legacy_plugin_dir = os.path.join(home, '.gemini', 'antigravity', 'plugins', plugin_name)
-    if os.path.exists(legacy_plugin_dir):
-        deadlocks.append({
-            'type': 'legacy_plugin_dir',
-            'path': legacy_plugin_dir,
-            'description': '历史旧版插件目录 (优先加载会导致更新不生效，需清理)'
-        })
+    for legacy_name in {plugin_name, 'jiaohuan-dev'}:
+        legacy_plugin_dir = os.path.join(home, '.gemini', 'antigravity', 'plugins', legacy_name)
+        if os.path.exists(legacy_plugin_dir):
+            deadlocks.append({
+                'type': 'legacy_plugin_dir',
+                'path': legacy_plugin_dir,
+                'description': f'历史旧版插件目录 {legacy_name} (优先加载会导致更新不生效，需清理)'
+            })
 
     # 2. 旧版独立技能目录
     legacy_skill_dir = os.path.join(home, '.gemini', 'config', 'skills', plugin_name)
@@ -94,6 +106,48 @@ def detect_legacy_deadlocks(plugin_name):
             'path': legacy_skill_dir,
             'description': '历史旧版独立 Skill 目录 (可能覆盖插件内置技能，需清理)'
         })
+
+    if dest_root:
+        return deadlocks
+
+    # 3. 已合入 task-loop 的旧 jiaohuan-dev 全局插件目录
+    legacy_merged_plugin = os.path.join(home, '.gemini', 'config', 'plugins', 'jiaohuan-dev')
+    if os.path.exists(legacy_merged_plugin):
+        deadlocks.append({
+            'type': 'legacy_merged_plugin',
+            'path': legacy_merged_plugin,
+            'description': '旧版 jiaohuan-dev 插件已合并进 task-loop，需清理以防冲突'
+        })
+
+    # 4. ~/.agents/plugins/ 与工作区 .agents/plugins/ 中的旧插件遮蔽副本
+    global_agents_plugin = os.path.join(home, '.agents', 'plugins', plugin_name)
+    if os.path.exists(global_agents_plugin):
+        deadlocks.append({
+            'type': 'legacy_agents_plugin',
+            'path': global_agents_plugin,
+            'description': '~/.agents/plugins 中的旧版插件副本 (会遮蔽 ~/.gemini/config/plugins，需清理)'
+        })
+
+    if source_root:
+        ws_plugins_dir = os.path.join(os.path.abspath(source_root), '.agents', 'plugins')
+        if os.path.isdir(ws_plugins_dir):
+            for entry in os.listdir(ws_plugins_dir):
+                if entry == plugin_name or entry.startswith(f'{plugin_name}.bak.'):
+                    deadlocks.append({
+                        'type': 'workspace_shadow_plugin',
+                        'path': os.path.join(ws_plugins_dir, entry),
+                        'description': '工作区 .agents/plugins 旧副本或备份 (Priority 1 会静音遮蔽全局新插件)'
+                    })
+
+    # 5. ~/.agents/skills/ 中与插件同名的散落旧版 Skill（含已退役的 hook）
+    for skill_name in LEGACY_PLUGIN_OWNED_SKILLS:
+        loose_skill = os.path.join(home, '.agents', 'skills', skill_name)
+        if os.path.exists(loose_skill):
+            deadlocks.append({
+                'type': 'legacy_loose_skill',
+                'path': loose_skill,
+                'description': f'~/.agents/skills/{skill_name} 散落旧副本（已由插件统一承载，散落目录会遮蔽新版）'
+            })
 
     return deadlocks
 
@@ -169,7 +223,7 @@ def install_agy_plugin(options=None):
     assert_no_overlap(root, dest)
 
     dry_run = options.get('check') is True
-    deadlocks = detect_legacy_deadlocks(plugin_name)
+    deadlocks = detect_legacy_deadlocks(plugin_name, source_root=root, dest_root=options.get('destRoot'))
     cleaned_deadlocks = []
 
     copied_dirs = []
@@ -306,7 +360,7 @@ def print_report(res):
 
     print('\n[插件健康校验 (Plugin Health Check)]:')
     if res['validation']['valid']:
-        print('  ✔ 核心 Manifest、2 大 Hooks 与 5 大 Skills 结构完整无损！')
+        print(f"  ✔ 核心 Manifest、2 大 Hooks 与全部 {len(REQUIRED_SKILLS)} 个 Skills 结构完整无损！")
     else:
         print('  ✖ 发现异常项:')
         for issue in res['validation']['issues']:

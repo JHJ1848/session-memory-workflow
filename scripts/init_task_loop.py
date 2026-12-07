@@ -642,6 +642,15 @@ def survey_existing_sessions(ws_root, options=None):
 
     # 单一事实源: 一次性计算模块分配, 对齐报告与持久化共用
     assignments = resolve_module_assignments(suggestions, memory_docs, existing_modules, current_vendor)
+    if current_vendor == "codex" and "main" in assignments:
+        stored_title = (existing_modules.get("main") or {}).get("title") or ""
+        stored_project_name = stored_title[7:] if stored_title.startswith("[Main] ") else None
+        project_name = str(options.get("project_name") or options.get("projectName") or stored_project_name or os.path.basename(os.path.abspath(ws_root))).strip()
+        main_title = f"[Main] {project_name}"
+        assignments["main"]["suggested_topic_name"] = main_title
+        for suggestion in suggestions:
+            if suggestion.get("suggested_module_key") == "main":
+                suggestion["suggested_topic_name"] = main_title
 
     memory_alignment = []
     for doc in memory_docs:
@@ -706,6 +715,7 @@ def init_task_loop(options=None):
         "discovered_sessions_count": len(suggestions),
         "existing_memory_docs_count": len(memory_docs),
         "chosen_main_session_id": chosen_main_id,
+        **({"main_title": assignments.get("main", {}).get("suggested_topic_name")} if target_vendor == "codex" else {}),
         "caller_session_id": caller_session_id,
         "current_vendor": target_vendor,
         "memory_alignment": memory_alignment,
@@ -861,6 +871,11 @@ def init_task_loop(options=None):
 
     # Codex-only defaults are initialized once; existing per-session choices remain sticky.
     if target_vendor == "codex":
+        if target_modules.get("main") and result.get("main_title"):
+            target_modules["main"]["title"] = result["main_title"]
+        for suggestion in suggestions:
+            if suggestion.get("suggested_module_key") == "main" and result.get("main_title"):
+                suggestion["suggested_topic_name"] = result["main_title"]
         for key, mod in list(target_modules.items()):
             mod_with_identity = dict(mod)
             mod_with_identity["vendor"] = mod.get("vendor") or target_vendor
@@ -1084,6 +1099,7 @@ def main():
         "main_session": main_session,
         "module_allowlist": parse_list("--modules"),
         "module_exclude": parse_list("--exclude"),
+        "project_name": args[args.index("--project-name") + 1] if "--project-name" in args and args.index("--project-name") + 1 < len(args) else None,
     })
 
     print("================================================================================")

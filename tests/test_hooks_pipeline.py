@@ -455,6 +455,52 @@ class TestHooksPipeline(unittest.TestCase):
         if prev_allowlist is not None:
             os.environ["TASK_LOOP_ALLOWLIST"] = prev_allowlist
 
+    def test_agy2_cli_hook_event_name_and_vendor_flag(self):
+        env = dict(os.environ)
+        env["CLAUDECODE"] = "1"
+        inj_proc = subprocess.Popen(
+            [sys.executable, self.inject_script, "--vendor", "antigravity"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        inj_out, _ = inj_proc.communicate(input=json.dumps({
+            "conversationId": MOCK_MAIN_ID,
+            "workspacePaths": [self.sandbox_dir],
+            "cwd": self.sandbox_dir,
+            "hookEventName": "PreInvocation",
+            "invocationNum": 1,
+            "isTest": True,
+        }))
+        inj_res = json.loads(inj_out)
+        self.assertEqual(len(inj_res.get("injectSteps", [])), 1)
+
+        gate_proc = subprocess.Popen(
+            [sys.executable, self.allowlist_script, "--vendor", "antigravity"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        gate_out, _ = gate_proc.communicate(input=json.dumps({
+            "conversationId": MOCK_MAIN_ID,
+            "workspacePaths": [self.sandbox_dir],
+            "cwd": self.sandbox_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": os.path.join(self.sandbox_dir, "src", "blocked.py"), "Content": "# x"},
+            },
+        }))
+        gate_res = json.loads(gate_out)
+        self.assertEqual(gate_res.get("decision"), "deny")
+        self.assertNotIn("hookSpecificOutput", gate_res)
+
     def test_enforce_allowlist_exempt_paths(self):
         os.environ["TASK_LOOP_ALLOWLIST"] = "src/only_allowed.js"
         mock_input = json.dumps({

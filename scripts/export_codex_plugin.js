@@ -26,6 +26,7 @@ const SOURCE_DIRS = [
   'skills/session-init',
   'skills/init',
   'skills/new-session',
+  'skills/rebuild-session',
   'skills/create-task',
   'skills/session-control',
 ];
@@ -41,6 +42,8 @@ const SOURCE_FILES = [
   'scripts/init_task_loop.py',
   'scripts/new_topic_session.js',
   'scripts/new_topic_session.py',
+  'scripts/rebuild_codex_session.js',
+  'scripts/rebuild_codex_session.py',
   'scripts/task_loop_state.js',
   'scripts/task_loop_state.py',
   'scripts/query_task_loop_state.js',
