@@ -6,7 +6,7 @@
 
 - 会话和宿主适配以 `task-loop@ae6d498` 为基线。开发规范和记忆运行时以 `jiaohuan-dev@0914bf8` 为基线，工程规范来源见 [工程原则](../rules/engineering-principles.md)。
 - 首批导入 `skills/project-memory/`、`skills/memory-get/`、`skills/memory-put/`，保留脚本、配置与被引用的参考文档。`memory-init` 使用同一套 `project-memory.js init` 实现。记忆模块按来源仓库的 Node.js 20+ 要求验收，现有会话功能继续按各自的 Node.js 与 Python 契约验收。
-- 已接入 `workflow`、`bugfix-dev`、`explore` 和 `session-gotcha-extractor`。旧 `dev` 与 `bugfix` 路由统一调用 `bugfix-dev`，项目记忆初始化使用 `memory-init`。审查由宿主的 `code-review` 提供，缺少独立审查能力时报告未执行。
+- 已整合 `workflow`、`task-loop`、`create-task` 为统一总入口 `session-memory-workflow`（入口 `SKILL.md` 保持 2 KiB 预算内，派遣手册下沉至 `skills/session-memory-workflow/references/dispatch-runtime.md`），并与 `bugfix-dev`、`explore`、`discuss` 和 `session-gotcha-extractor` 共同构成 15 个公开 Skill。旧 `dev` 与 `bugfix` 路由统一调用 `bugfix-dev`，项目记忆初始化使用 `memory-init`。审查由宿主的 `code-review` 提供，缺少独立审查能力时报告未执行。
 
 ## 数据归属与初始化入口
 
@@ -28,7 +28,7 @@
 node scripts/export_codex_plugin.js --out "<仓库外且尚不存在的目录>"
 ```
 
-输出目录的父目录须已存在。导出内容包括候选清单、市场入口、Skill、规则及 Codex Hook。Codex 默认展示专用工作流入口。兼容入口 `init` 和记忆索引 `project-memory` 可通过 `$` 点名调用。
+输出目录的父目录须已存在。导出内容包括候选清单、市场入口、整合后的 Skill（含 `session-memory-workflow`）、规则及 Codex Hook。Codex 默认展示专用工作流入口。兼容入口 `init` 和记忆索引 `project-memory` 可通过 `$` 点名调用。
 
 ## 验收与回退
 

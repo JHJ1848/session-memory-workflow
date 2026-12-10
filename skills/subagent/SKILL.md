@@ -5,30 +5,29 @@ description: "[task-loop] Google Antigravity native subagent orchestration and d
 
 # Subagent Topic Skill (`subagent`)
 
-本文档为 `task-loop` 中【子代理专题 (`subagent`)】的专属技能定义，负责 Google Antigravity 原生子代理机制、动态模板、生命周期治理与 Python SDK 编排。
+本文档为插件中【子代理专题 (`subagent`)】的专属技能定义，负责 Google Antigravity 原生子代理机制、动态模板、生命周期治理与 Python SDK 编排。全局分流与编排入口见 [session-memory-workflow](../session-memory-workflow/SKILL.md)。
 
 ![subagent 原生子代理编排生命周期流程](assets/workflow.svg)
 
 ---
 
-## 一、三层架构定位与专题职责 (Three-Tier Architecture & Core Responsibilities)
+## 一、角色定位与多模式协同边界 (Architecture & Collaboration Boundaries)
 
-本项目确立清晰的三层工作角色分工：
-* **L1 最上层 Main 会话（全局中枢）**: 信息收集、统揽全局、决策+编排筹划+批判性门禁验收，严禁直接落地修改业务代码；
-* **L2 中层 专题子会话（Topic Session）**: 长期常驻物理实体会话（IDE 侧边栏常驻），负责模块专属落地、深入排障、代码编写与本地自测，最大化大模型 KV Cache 命中率；
-* **L3 最底层 子代理（Subagent / Worker）**: 受限在极其具体、上下文少的单一子任务，作为中层专题按需临时拉起的轻量隔离沙箱，用完即毁。
+按任务规模与持续性，原生子代理、`/run-workflow`、`/swarm` 与长期专题会话协同共存：
+* **Main 会话 / 调度中枢**: 负责需求梳理、编排分流与门禁验收；可根据任务特征选择直接处理、调用 `/run-workflow`（并行扇出/流水线）、调用 `/swarm` 或 `invoke_subagent`（多角色协作/沙箱隔离），或派单给长期专题会话；
+* **长期专题物理会话（Topic Session，命名 `[01]-[xxx]`）**: 长期常驻 IDE 侧边栏，与 `docs/memory/*.md` 对应，适合需要跨轮次沉淀上下文与提高大模型 KV Cache 命中率的领域演进；
+* **临时子代理（Subagent / Worker）**: 聚焦受限白名单与单一明确子任务的轻量隔离沙箱，按需由主会话或专题会话拉起，用完即毁。
 
 ### 核心专题职责:
 1. **子代理原生工具集封装**:
    - `invoke_subagent`: 动态拉起单一或多个并发子代理，支持 Workspace 隔离模式（`inherit` / `branch` / `share`）与模型分级（`inherit` / `flash_lite` / `flash` / `pro`）。
    - `define_subagent`: 运行时动态定义专属 Worker / Reviewer 模板。
    - `manage_subagents`: 查询活动子代理状态清单（`list`）或定向/全量销毁（`kill` / `kill_all`）。
-2. **瞬态临时代理 vs 持久顶层专题会话边界**:
-   - **瞬态临时代理 (`invoke_subagent`)**: 依附于当前会话，适合只读探测、沙箱实验与 Level 3 多代理并发；不可跨轮次持久存在。由专题会话在承接任务后在其内部按需拉起，用完即毁。
-   - **主会话派遣限制**: 主会话严禁派遣 Worker (落地/写代码子代理)，主会话只能派遣 `reviewer` (代码走查/审查) 和 `explorer` / `research` (架构只读探索) 子代理；所有业务修改 (WORK) 必须通过 sidebus 派发至专题会话实施。
-   - **持久独立根会话 (`agentapi new-conversation`)**: 真实顶层会话，常驻 IDE 侧边栏，登记于 `.agents/task-loop/sessions.json`，用于长期领域专题维护与大模型 KV Cache 复用。
+2. **瞬态临时代理 vs 持久顶层专题会话**:
+   - **瞬态临时代理 (`invoke_subagent` / `/swarm` / `/run-workflow`)**: 适合只读探测、多文件并行扇出、沙箱实验与临时多角色协作，单次任务完成即销毁。
+   - **持久独立根会话 (`agentapi new-conversation`)**: 真实顶层会话（命名示例 `[01]-[xxx]`），常驻 IDE 侧边栏，登记于 `.agents/task-loop/sessions.json`，用于长期领域专题维护与跨轮次 KV Cache 复用。
 3. **资源回收与防泄漏**:
-   - 任务完成后必须主动调用 `manage_subagents(kill)` 及时回收资源。
+   - 任务完成后及时通过 `manage_subagents(kill)` 回收不再使用的子代理。
 
 ---
 

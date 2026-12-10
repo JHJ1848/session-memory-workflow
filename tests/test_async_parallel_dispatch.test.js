@@ -262,20 +262,29 @@ assert.strictEqual(vQueue.rejected.length, 1);
 assert.strictEqual(vQueue.rejected[0].task_id, 'task-sess-01');
 console.log('✔ In-Context Verification Queue FIFO & Isolated Rejection PASSED!');
 
-// Test Case 7: Prompt Templates Parity Check
+// Test Case 7: Compact Prompt Templates Parity & Governance Orthogonal Rules Check
 const rootDir = path.resolve(__dirname, '..');
 const promptTemplatesPath = path.join(rootDir, 'templates', 'prompt_templates.json');
 assert.ok(fs.existsSync(promptTemplatesPath), 'prompt_templates.json must exist');
 const promptData = JSON.parse(fs.readFileSync(promptTemplatesPath, 'utf8'));
+assert.strictEqual(promptData.schema_version, 2, 'prompt_templates schema_version must be 2');
 const mainRules = promptData.plugin_rules.main_session;
+assert.ok(Array.isArray(mainRules) && mainRules.length === 1, 'main_session template must stay compact (single static rule line)');
+assert.ok(mainRules[0].length <= 250, `main_session template rule must stay <= 250 chars, got ${mainRules[0].length}`);
+assert.strictEqual(mainRules[0].includes('Turn #'), false, 'main_session template must not include volatile Turn #');
 
-const rule12 = mainRules.find(r => r.includes('12. 正交多专题异步并行派单与反馈验收队列机制'));
-assert.ok(rule12, 'Rule 12 must exist in prompt_templates.json');
-assert.ok(rule12.includes('专题隔离'), 'Rule 12 must contain criterion 1');
-assert.ok(rule12.includes('白名单正交'), 'Rule 12 must contain criterion 2');
-assert.ok(rule12.includes('逻辑解耦'), 'Rule 12 must contain criterion 3');
-assert.ok(rule12.includes('并发度上限 <= 3'), 'Rule 12 must specify concurrency cap');
-assert.ok(rule12.includes('反馈验收队列 (FIFO)'), 'Rule 12 must specify FIFO queue');
-console.log('✔ Prompt Templates Rule 12 Parity PASSED!');
+const { getPluginTopicRules } = require('../scripts/hooks/inject_session_context');
+const fallbackMainRules = getPluginTopicRules({ is_main: true, is_unregistered: false }, null, null);
+assert.strictEqual(mainRules[0], fallbackMainRules[0], 'Template and JS fallback compact main rule must stay identical');
+
+// Orthogonal Async Dispatch & FIFO Queue governance lives statically in rules/task-loop-governance.md (not injected every turn)
+const govRulePath = path.join(rootDir, 'rules', 'task-loop-governance.md');
+const govRuleText = fs.readFileSync(govRulePath, 'utf8');
+assert.ok(govRuleText.includes('专题隔离'), 'Governance rule must retain criterion 1');
+assert.ok(govRuleText.includes('白名单正交'), 'Governance rule must retain criterion 2');
+assert.ok(govRuleText.includes('业务依赖解耦'), 'Governance rule must retain criterion 3');
+assert.ok(govRuleText.includes('<= 3'), 'Governance rule must retain concurrency cap');
+assert.ok(govRuleText.includes('反馈验收队列 (FIFO)'), 'Governance rule must retain FIFO queue');
+console.log('✔ Compact Prompt Templates Parity & Governance Orthogonal Rules PASSED!');
 
 console.log('ALL Async Parallel Dispatch & Verification Queue Tests PASSED SUCCESSFULLY!');

@@ -15,7 +15,7 @@
    - dirs : skills, rules, scripts, templates, references, config, contracts, hooks, assets, .claude-plugin
    - files: plugin.json, hooks.json, marketplace.json, SKILL.md, README.md, LICENSE
 3. 插件健康校验 (Validation):
-   - 验证合并后全部 17 个核心 Skills（含 memory-get, memory-put, memory-init, project-memory 等）;
+   - 验证合并后全部 15 个核心 Skills（含 session-memory-workflow, memory-get, memory-put, memory-init, project-memory 等）;
    - 验证 2 大核心 Hook (session-context-injector, allowlist-safety-gate);
    - 若系统已安装 agy CLI，尝试调用 agy plugin validate 进行官方验证。
 """
@@ -39,15 +39,16 @@ COPY_DIRS = [
 ]
 COPY_FILES = ['plugin.json', 'hooks.json', 'marketplace.json', 'SKILL.md', 'README.md', 'LICENSE']
 REQUIRED_SKILLS = [
-    'task-loop', 'session-control', 'subagent', 'init', 'session-init',
-    'new-session', 'rebuild-session', 'create-task', 'discuss',
-    'workflow', 'explore', 'bugfix-dev',
+    'session-memory-workflow', 'session-control', 'subagent', 'init', 'session-init',
+    'new-session', 'rebuild-session', 'discuss',
+    'explore', 'bugfix-dev',
     'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
 ]
 LEGACY_PLUGIN_OWNED_SKILLS = [
-    'hook', 'task-loop', 'session-control', 'subagent', 'init', 'session-init',
-    'new-session', 'rebuild-session', 'create-task', 'discuss',
-    'workflow', 'explore', 'bugfix-dev',
+    'hook', 'task-loop', 'workflow', 'create-task',
+    'session-memory-workflow', 'session-control', 'subagent', 'init', 'session-init',
+    'new-session', 'rebuild-session', 'discuss',
+    'explore', 'bugfix-dev',
     'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
 ]
 JUNK_ENTRY_NAMES = {'__pycache__', '.idea', '.DS_Store', 'tests'}
@@ -202,7 +203,7 @@ def validate_installed_plugin(dest):
         except Exception as e:
             issues.append(f"hooks.json 语法损坏: {str(e)}")
 
-    # 3. 验证 5 大 Skills
+    # 3. 验证全部 15 个 Skills
     for skill in REQUIRED_SKILLS:
         skill_md = os.path.join(dest, 'skills', skill, 'SKILL.md')
         if not os.path.exists(skill_md):

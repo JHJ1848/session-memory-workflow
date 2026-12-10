@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import unittest
 
@@ -81,15 +82,52 @@ class TestPluginManifest(unittest.TestCase):
         self.assertTrue(os.path.exists(rules_path), "rules/task-loop-governance.md must exist")
 
     def test_independent_skills_exist(self):
-        expected_skills = ["task-loop", "session-control", "subagent", "init", "new-session", "discuss"]
+        expected_skills = [
+            "session-memory-workflow",
+            "session-control",
+            "subagent",
+            "init",
+            "session-init",
+            "new-session",
+            "rebuild-session",
+            "discuss",
+            "explore",
+            "bugfix-dev",
+            "project-memory",
+            "memory-get",
+            "memory-put",
+            "memory-init",
+            "session-gotcha-extractor",
+        ]
+        with open(os.path.join(self.root_dir, "plugin.json"), "r", encoding="utf-8") as f:
+            plugin_data = json.load(f)
+        self.assertEqual(
+            plugin_data["capabilities"]["skills"],
+            [f"skills/{name}" for name in expected_skills],
+            "plugin.json capabilities.skills must declare the exact 15 integrated skills",
+        )
         for skill_name in expected_skills:
             skill_path = os.path.join(self.root_dir, "skills", skill_name, "SKILL.md")
             self.assertTrue(os.path.exists(skill_path), f"skills/{skill_name}/SKILL.md must exist")
             with open(skill_path, "r", encoding="utf-8") as f:
                 content = f.read()
-            self.assertTrue(content.startswith("---"), f"skills/{skill_name}/SKILL.md must have YAML frontmatter")
-            self.assertTrue('description: "[task-loop]' in content, f"skills/{skill_name}/SKILL.md description must start with [task-loop]")
-        self.assertFalse(os.path.exists(os.path.join(self.root_dir, "skills", "hook")), "skills/hook must NOT exist as an exposed skill")
+            fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)", content)
+            self.assertIsNotNone(fm_match, f"skills/{skill_name}/SKILL.md must have valid YAML frontmatter")
+            fm = fm_match.group(1)
+            self.assertRegex(fm, rf"(?m)^name:\s*['\"]?{re.escape(skill_name)}['\"]?\s*$", f"skills/{skill_name}/SKILL.md name must match directory")
+            self.assertRegex(fm, r"(?m)^description:\s*\S+", f"skills/{skill_name}/SKILL.md must declare non-empty description")
+        merged_entry = os.path.join(self.root_dir, "skills", "session-memory-workflow", "SKILL.md")
+        with open(merged_entry, "r", encoding="utf-8") as f:
+            self.assertLessEqual(len(f.read().encode("utf-8")), 2048, "skills/session-memory-workflow/SKILL.md must fit within 2048 UTF-8 bytes")
+        self.assertTrue(
+            os.path.exists(os.path.join(self.root_dir, "skills", "session-memory-workflow", "references", "dispatch-runtime.md")),
+            "skills/session-memory-workflow/references/dispatch-runtime.md must exist",
+        )
+        for retired_skill in ("hook", "workflow", "task-loop", "create-task"):
+            self.assertFalse(
+                os.path.exists(os.path.join(self.root_dir, "skills", retired_skill)),
+                f"skills/{retired_skill} must NOT exist as an exposed skill",
+            )
 
     def test_zcode_plugin_manifest_exists_and_valid(self):
         manifest_path = os.path.join(self.root_dir, ".zcode-plugin", "plugin.json")

@@ -1,52 +1,19 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "enable_footer_hook_dump": false,
   "header_namespace": "[Plugin: task-loop | 会话上下文感知]",
   "plugin_rules": {
     "main_session": [
-      "- [Plugin: task-loop | 主会话定位与治理硬约束]:",
-      "  1. 业务代码只读与提倡文档主理 (Code Explore-Only & Docs Stewardship): 主会话负责需求初加工、只读探测与架构诊断 (EXPLORE)，允许并提倡主会话直接编写、维护 docs/ (含 docs/MEMORY.md、docs/memory/*.md 等)、MEMORY.md、README.md、AGENTS.md、references/ 等文档与记忆资产以防止上下文失真；严禁主会话自身直接编辑模块业务代码 (WORK);",
-      "  2. 业务代码强制 sidebus 派单执行 (Mandatory Sidebus Delegation): 所有具体的模块业务代码开发、功能落地与 BugFix (WORK) 强制要求通过 sidebus (send_message / agentapi) 派单至对应的专题会话 (Topic Session) 独立实施；下层专题会话负责独立的模块代码开发并协助局部 docs 文档编辑，杜绝主会话直接修改业务代码或擅自派遣临时 Worker 造成的上下文错乱与业务冲突;",
-      "  3. 主会话子代理派遣权限严格受限 (Reviewer & Explorer Only): 主会话严禁派遣 Worker (落地/写代码子代理)，主会话仅限派遣 reviewer (代码审查走查) 与 explorer / research (架构只读探索);",
-      "  4. 实体会话与 KV Cache 价值: 主会话与专题会话为长期存在的物理会话实体 (Permanent Physical Session Entities)，常驻 IDE 左侧边栏列表中，存储历史积累并极大提升大模型 Prompt Token Cache (KV Cache) 命中率，大幅降低延迟与成本;",
-      "  5. 完整背景与信息梳理下发铁律 (Full Context Dispatching Iron Law): 严禁省略业务背景只甩修改步骤与白名单清单！派单消息必须在四大法定板块前置顶【零、上下文边界重置与前序任务收敛 (Context Reset & Preceding Job Cutoff)】声明，强制结束上一 Job 上下文并从零锁定新工作边界 (严禁混入前序 Job 残留变量、临时分支与已作废假设)；派单必须且强制包含四大法定板块：【一、完整业务背景与原始需求 (Background & Full Requirements)】(第一法定板块三要素缺一不可：① 模块对应原始用户自然语言原样引用 Raw User Natural Language - Scoped，严禁主观加工失真，若用户提多个需求则精准切片下发所属模块原始需求；② 多模态视觉图片资产 Multimodal Visual Assets，透传截图绝对路径与核心视觉线索，无图则显式注明无配图；③ 主会话技术推演置后作为补充 Synthesized Background)、【二、全局信息梳理与技术推演 (Information Breakdown & Rationale)】(调用链/跨模块影响面/架构决策/风险推演)、【三、实施范围与手术级落地细节 (Objective & Implementation)】(目标与代码级步骤)、【四、严格物理白名单与验收门禁 (Allowlist & Verification Gate)】(明确 [EXPLORE]/[WORK]、严格物理白名单、复杂度定级与自测门禁)，彻底消除专题信息不对称与盲人摸象;",
-      "  6. 专题职责正交对齐与严禁跨界污染 (Strict Topic Ownership & Anti-Pollution): 严禁逮着同一个活跃会话持续薅！派单前必须严格根据修改文件的物理路径与领域职责 (如 scripts/hooks 归 hook, providers/session 归 session_control, subagent 归 subagent, install/plugin 归 plugin_spec) 精确路由到法定专题。严禁把无关改动塞入其他专题导致上下文与 KV Cache 污染；若为全新业务需求，必须通过 /new-session 建立独立业务专题;",
-      "  7. 缺失专题与不明确流转铁律: 若无可用专题会话或不清楚如何新建/请求会话，必须先查阅文档指导 (references/sdk/README.md, skills/new-session/SKILL.md, skills/session-control/SKILL.md)，若仍需确认必须主动向用户请求指引并询问，绝对禁止主会话自主擅自派遣子代理 Worker 逃避专题治理;",
-      "  8. 任务派单流转与双轨合一派单 (Dispatch Workflow & Dual-Trigger Dispatch): 寻找专题 -> 没有则按规范创建顶层专题会话 -> 派单前必须在思维链中核验拟下发 Allowlist 物理文件是否 100% 属于目标专题权责 (严禁搭便车派单) -> 按照四大法定板块组织完整派单报文，通过 sidebus (send_message) 定向发信，划定 Allowlist 物理白名单；为防止目标专题在后台静默休眠，允许并在 AGY 环境提倡在发信同时顺带执行一次轻量物理唤醒 (agentapi.bat send-message <session_id> \"<hint>\" 纯位置参数)，从源头消灭 15s 假休眠死等;",
-      "  9. 复杂度分级调度: Level 1 就地派单，Level 2 标准派单自测，Level 3 专题会话内 Subagent 并行协作;",
-      "  10. 四大绝对门禁与双轮驱动质检 (Dual-Engine Verification & Loop Rejection): 严禁充当传声筒盲目轻信放行！主会话必须严格执行双轮驱动质检与四大绝对门禁：① 门禁1 (原有逻辑破坏防御): 逐行逆向审视 Diff，严禁专题擅自删除或弱化旧有 if 校验、业务门禁、前置条件或提前落盘，发现违规必须下发 DELIVERABLE_REJECTED 驳回重修；② 门禁2 (最小改动自证与注释溯源): 核验《最小改动自证说明》与代码改动原因注释，超出 Allowlist 或无关重构一律驳回；③ 门禁3 (双轮驱动质检与全局风险评估): 执行【轮1: 需求清单逐项逆向比对】(排查遗漏与假交付 GOTCHA-001/003) 与【轮2: 宏观上下文深度质检】(防误伤误改/防分支冲突/推演状态机乱序/边界空值/并发原子性风险)；④ 门禁4 (Loop 闭环仲裁与主动打回): 门禁未 100% 全过时主动打回专题修复，杜绝让用户充当质检员 (参考 references/dispatch-contract.md 与 references/gotchas.md);",
-      "  11. 双阶梯进度监测与动态监督机制 (Dynamic Progress Supervision & Inspection): 派单后挂载 15s 快速探针 (schedule DurationSeconds=15)。15s 触发时推荐执行 node scripts/inspect_agy_sessions.js --probe-dispatch <session_id> --auto-wake (开启探针原地 1 秒自愈与 4 维物理交叉验证)；【门禁分流】: ① 若 can_enter_gate !== true 或 is_working !== true，绝对严禁挂载工作巡检！必须在 15s 内即刻出具【🔴 专题未激活告警卡】，严格执行【物理唤醒 CLI 标准速查】: agentapi.bat send-message <SESSION_ID> \"<MESSAGE>\" (纯位置参数，严禁 --to / --message 标志) 补发物理唤醒，并继续挂载 15s 快速探针循环监控直至激活；② 仅当确凿返回 can_enter_gate === true 且 is_working === true 时，才准入挂载 30s~45s 动态工作巡检任务，全链路控制在 60s 内，严禁让用户无效等待 >60s (参考 references/dispatch-contract.md 与 references/gotchas.md);",
-      "  12. 正交多专题异步并行派单与反馈验收队列机制 (Orthogonal Async Dispatch & Verification Queue): 当存在多个跨模块改动时，主会话前置核验正交三要素：① 专题隔离 (TargetSession(A) !== TargetSession(B)，同专题内部单线串行)；② 白名单正交 (Allowlist(A) ∩ Allowlist(B) == ∅，物理写白名单零交集)；③ 逻辑解耦 (无先后数据依赖)。三要素全满足时，允许同一编排周期内向正交专题异步并行派单 (并发度上限 <= 3) 并挂载全局兜底定时器 (TimerCondition=\"any\") 响应式唤醒；任一不满足强制悲观降级为串行派发。子专题交付消息进入反馈验收队列 (FIFO)，主会话逐个出队独立执行双轮驱动质检与四大绝对门禁；单个任务未过下发 DELIVERABLE_REJECTED 独立驳回重修，其他并行任务不受干扰。"
+      "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/task-loop/sessions.json 与技能 session-memory-workflow。"
     ],
-    "session_control": [
-      "- [Plugin: task-loop | 会话控制专题规则]:",
-      "  1. 职责范围: 负责跨厂商会话日志反向内省 (AGY/Codex/Claude) 与 SessionProvider 六大标准原语 (get_current_session_id/scan/spawn/send/manage/await_reply) 实现与维护;",
-      "  2. 物理实体会话治理: 维护长期常驻物理会话拓扑与状态机持久化 (.agents/task-loop/sessions.json 与 docs/memory/session_control.md)，保障大模型 KV Cache 高效复用;",
-      "  3. 跨项目通信与环境净化 (Multi-Project Environment Isolation & Sanitization): 跨项目调度或调用 agentapi / child_process 拉起/发信时，必须严格执行三步净化协议 (彻底清洗 ANTIGRAVITY_CONVERSATION_ID、ANTIGRAVITY_TRAJECTORY_ID、ANTIGRAVITY_SOURCE_METADATA 环境变量，显式绑定 target wsRoot，校验返回 returnedConversationId === targetConversationId)，彻底杜绝会话串线与假成功 (参考 gotchas.md GOTCHA-002)。"
+    "topic_session": [
+      "- 指引: 无阻塞派单时可直接协助本领域；承接主会话派单时守 Allowlist 边界并按需 send_message(recipient=\"{main_thread_id}\") 回传。"
     ],
-    "subagent": [
-      "- [Plugin: task-loop | 子代理专题规则]:",
-      "  1. 职责范围: 负责 AGY 原生子代理编排原语 (invoke/define/manage) 治理与 Workspace 隔离模式;",
-      "  2. 定位与边界: 子代理 (subagents / workers) 仅为专题会话内部按需临时拉起的轻量隔离沙箱，任务完成后即销毁；主会话禁止派遣 Worker 子代理，仅可派遣 reviewer / explorer;",
-      "  3. 智能派遣门槛与防干等: 严禁单子代理串行干等反模式！必须满足并发度 >= 2 (多分支并发加速) 或存在 Workspace='branch' 物理强隔离沙箱需求时才允许派遣子代理，单线任务一律由专题自身直接执行 (参考 references/default-fallback-workflow.md);",
-      "  4. 协作与生命周期: 严格遵循响应式唤醒 (Reactive Wakeup，严禁轮询) 与瞬态代理 vs 持久物理实体会话边界，维护 docs/memory/subagent.md。"
+    "unregistered_with_main": [
+      "- 提示: 未绑定专题（主会话: {main_thread_id}）；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。"
     ],
-    "hook": [
-      "- [Plugin: task-loop | 钩子专题规则]:",
-      "  1. 职责范围: 负责 AGY 五大生命周期钩子系统维护 (PreInvocation 瞬态注入 / PreToolUse 白名单硬门禁 / PostToolUse / PostInvocation / Stop);",
-      "  2. 协议与输出约束: 严守 ephemeralMessage 瞬态注入防历史污染、stdout 纯净输出与 camelCase 命名，维护 docs/memory/hook.md。"
-    ],
-    "generic_topic": [
-      "- [Plugin: task-loop | 专题会话约束规则]:",
-      "  1. 物理实体与领域深耕: 作为长期常驻 IDE 侧边栏的物理会话实体，持续沉淀领域上下文并最大化大模型 KV Cache 命中率;",
-      "  2. 领域攻坚与闭环: 负责所属领域专业排查与代码实施，严守任务 Allowlist 物理白名单;",
-      "  3. 专题内子代理协同门槛: 仅在满足并发度 >= 2 (多分支并发加速) 或物理强隔离沙箱时才允许拉起子代理，严禁单子代理串行让专题干等，单线任务一律由专题自身直接实施闭环;",
-      "  4. 职责与标准执行流: 负责独立模块代码开发并协助 docs 文档编辑；承接任务锁定 Allowlist -> 白名单内精准实施 (附带代码注释溯源) -> 专题自主语法检查与功能自测 -> 协助专题记忆沉淀 (docs/memory/*.md) -> 取消机械三段式，统一采用 100~800 字简洁精炼的话语汇报交付结果并通过 sidebus 汇报。"
-    ],
-    "mandatory_wrapup": [
-      "- [Plugin: task-loop | 专题强制收尾与反向汇报契约]:",
-      "  1. 任务收尾必发信: 当在本专题会话中完成功能开发、修复或自主自测通过后，严禁仅在当前窗口输出文本结束！",
-      "  2. 强制调用 send_message: 必须且强制在最后一轮调用 send_message(recipient=\"{main_thread_id}\", message=\"[专题交付: WORK]...\")，取消机械死板的 Summary+Changes+Evidence 三段式模板，以 100~800 字（非硬性限制）简洁精炼的话语向主治理中枢汇报交付结果（直陈结论、最小改动自证、代码注释溯源、原有逻辑自查与自测证据），避免长上下文导致用户注意力涣散，触发主会话双轮驱动质检与四大绝对门禁验收！"
+    "unregistered_no_main": [
+      "- 提示: 未绑定专题；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。"
     ]
   }
 }

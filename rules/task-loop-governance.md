@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # [task-loop-governance.md] Universal Task Loop Plugin Governance Rules
 
 本文档为 `task-loop` 插件内置的全局智能体治理与研发协同规范规则。
@@ -25,20 +29,20 @@
     "layer": "L1 (Top Layer)",
     "role": "Main Session (全局中枢 / 治理与文档主理中枢)",
     "lifecycle_nature": "常驻顶层根会话 (nestingDepth: 0)",
-    "core_responsibilities": "用户意图初加工、信息广域收集、架构只读诊断 (EXPLORE)、决策推演、任务编排派单与质检门禁验收；允许并提倡直接主理 docs/ 与 MEMORY.md 等文档操作以防止上下文失真，严禁自身编写模块业务代码 (WORK) 或派遣 Worker 子代理。",
+    "core_responsibilities": "用户意图初加工、信息广域收集、只读诊断 (EXPLORE)、文档与记忆主理、按任务规模与持续性建议最合适的编排方式（直接处理 / /run-workflow / /swarm / 长期专题会话），并在跨专题协作时负责边界划定与质检门禁验收。",
     "model_selection_policy": "选用大上下文、高统筹规划与强决策推理模型；思考深度由 Agent 结合决策复杂度自决 (Autonomous Determination)，杜绝硬编码型号。"
   },
   {
     "layer": "L2 (Middle Layer)",
     "role": "Topic Session (专题物理实体会话 / 领域负责人)",
     "lifecycle_nature": "长期常驻物理实体会话 (Permanent Physical Session)，与 docs/memory/*.md 1:1 强绑定",
-    "core_responsibilities": "负责独立的模块业务代码开发、深入排障、语法检查与功能自测，并协助局部 docs 文档编辑与专题记忆沉淀。持续积累领域会话历史，最大化大模型 Prompt Token (KV Cache) 命中率。",
+    "core_responsibilities": "负责长期领域模块的演进开发、深入排障、语法检查与功能自测（命名示例 [01]-[xxx]），并协助局部 docs 文档编辑与专题记忆沉淀，持续积累领域会话历史以提高大模型 Prompt Token (KV Cache) 命中率。",
     "model_selection_policy": "选用高严密、强逻辑与代码生成能力优异的主力模型；思考深度充沛，由 Agent 结合工程复杂度自决，杜绝硬编码型号。"
   },
   {
     "layer": "L3 (Bottom Layer)",
     "role": "Subagent / Worker (临时子代理 / 任务执行沙箱)",
-    "lifecycle_nature": "由 L2 专题会话承接任务后按需拉起，单任务完成即时销毁 (Ephemeral Sandbox)",
+    "lifecycle_nature": "由主会话或专题会话按需通过 /run-workflow、/swarm 或 invoke_subagent 拉起，单任务完成即时销毁 (Ephemeral Sandbox)",
     "core_responsibilities": "受限极窄物理白名单、上下文依赖少的单一子任务（如并发检索、隔离验证、辅助生成）。任务繁多或强隔离时按需派遣；简单任务由中层自身直接闭环。",
     "model_selection_policy": "强制选用高性价比、轻量敏捷、高吞吐模型；思考深度精炼，兼顾执行速度与资源效率，由 Agent 结合子任务目标自决，杜绝硬编码型号。"
   }
@@ -47,24 +51,22 @@
 
 ---
 
-## 3. 主会话编排与三步派单铁律 (Main Session 3-Step Law)
+## 3. 多模式编排分流与长期专题派单规范 (Orchestration & Topic Dispatch)
 
-主会话在接收到用户需求后，专注于需求初加工、任务编排、文档与记忆主理、任务类型判定（只读 `explore` vs 修改 `work`）与物理白名单（`allowlist`）划定：
-* **主会话行为硬性红线 (Code Explore-Only, Docs Stewardship & Sidebus Delegation)**: 主会话负责只读探索与架构诊断 (EXPLORE)，**允许并提倡主会话直接编写、维护 `docs/`（含 `docs/MEMORY.md`、`docs/memory/*.md`）、`MEMORY.md`、`README.md`、`AGENTS.md`、`references/` 等文档资产以消除上下文失真**；但**严禁在自身会话中直接修改模块业务代码 (WORK)**。所有具体模块代码开发与 BugFix 必须且强制要求通过 sidebus (`send_message` / `agentapi`) 派单至对应的专题会话 (Topic Session) 独立实施，下层各专题会话负责独立的模块代码开发并协助局部 `docs` 编辑。
-* **主会话子代理派遣权限限制 (Reviewer & Explorer Only)**: 主会话严禁派遣 Worker (落地/写代码子代理)，主会话只能派遣 `reviewer` (代码审查/走查) 和 `explorer` / `research` (架构只读探索) 子代理；
-* **无可用会话与防擅自派发铁律 (Strict Topic Governance & No Unauthorized Worker)**: 若没有相关专题会话可用、或不清楚如何新建/请求会话，主会话**必须先检查相关文档指导 (`references/sdk/README.md`, `skills/new-session/SKILL.md`, `skills/session-control/SKILL.md`)**；若仍需确认，**必须主动向用户请求指引并询问**；**绝对禁止主会话自主擅自派遣子代理 Worker 逃避专题治理！**
-* **派单完整背景与信息梳理下发铁律 (Full Context Dispatching Iron Law)**:
-  - **严禁简略派单与只甩步骤**: 严禁主会话在派单时仅给出孤立的改动指令与文件列表，必须彻底消除导致专题信息严重不对称、盲人摸象与走弯路的不良惯性；
-  - **强制四大法定板块**: 主会话派单消息必须且强制包含【一、完整业务背景与原始需求 (Background & Full Requirements)】(Why & Context)、【二、全局信息梳理与技术推演 (Information Breakdown & Rationale)】(链路/影响面/风险)、【三、实施范围与手术级落地细节 (Objective & Implementation)】(目标与代码级步骤)、【四、严格物理白名单与验收门禁 (Allowlist & Verification Gate)】(白名单/复杂度/验收准则/记忆回写) 四大法定板块。
-* **正交多专题异步并行派单与反馈消息队列化治理铁律 (Orthogonal Async Dispatch & Verification Queue Iron Law)**:
-  - **正交判定三要素**: 1) 专题隔离 (`TargetSession(A) !== TargetSession(B)`)，2) 白名单正交 (`Allowlist(A) ∩ Allowlist(B) == ∅`)，3) 业务依赖解耦 (`Dependency(A, B) == false`)；
-  - **最大并发度上限**: 单次编排周期内最大异步派发度严格限制 `<= 3` (保守原则)；
-  - **悲观降级串行红线**: 任何一项不满足，必须严格降级为单线程串行派发，严禁冒险并发；
-  - **反馈验收队列 (FIFO) 独立质检**: 主会话接收到各专题交付后推入反馈验收队列，逐个出队独立执行双轮驱动质检与四大绝对门禁，严禁并发混杂交叉审查；
-  - **独立驳回隔离机制**: 某个任务质检未通过直接下发 `DELIVERABLE_REJECTED` 驳回重修，其他并行任务的执行与验收完全不受影响。
+主会话在接收到用户需求后，**按任务规模、并发需求与领域持续性选择最合适的编排方式**，不再强制单一会话派单：
+* **1) 简单直改 / 单域排查**：直接处理或加载 `explore` / `bugfix-dev`（短讨论用 `discuss`）就地闭环；同时提倡主会话直接编写与维护 `docs/`（含 `docs/MEMORY.md`、`docs/memory/*.md`）、`MEMORY.md`、`README.md`、`AGENTS.md`、`references/` 等文档资产，避免上下文失真。
+* **2) 并行扇出 / 阶段流水线（AGY 原生推荐）**：多文件、多模块独立子任务或阶段化聚合任务，直接使用 `/run-workflow`（`run_workflow`）。
+* **3) 多角色团队协作 / 共享看板（AGY 原生推荐）**：多角色异步协同、共享进度看板或隔离沙箱任务，直接使用 `/swarm` 或 `invoke_subagent`。
+* **4) 长期领域沉淀 / 跨轮次 KV Cache**：当任务涉及长期业务模块演进、需要沉淀领域上下文或跨宿主持久化协作时，按以下长期专题派单规范推进：
+  - **缺会查档先对齐**：若没有相关专题会话可用、或不清楚如何新建/请求会话，先检查相关文档指导（`references/sdk/README.md`, `skills/new-session/SKILL.md`, `skills/session-control/SKILL.md`）并按需向用户确认。
+  - **派单完整背景与信息梳理 (Full Context Dispatching)**：向长期专题派单时避免只甩孤立修改指令，应包含【一、完整业务背景与原始需求】、【二、全局信息梳理与技术推演】、【三、实施范围与手术级落地细节】、【四、严格物理白名单与验收门禁】四大板块（并在 `WORK` 派单中指定先加载 `bugfix-dev`）。
+  - **正交多专题异步并行派单与反馈验收队列 (Orthogonal Async Dispatch & FIFO Queue)**：
+    * 正交判定三要素：1) 专题隔离 (`TargetSession(A) !== TargetSession(B)`)，2) 白名单正交 (`Allowlist(A) ∩ Allowlist(B) == ∅`)，3) 业务依赖解耦 (`Dependency(A, B) == false`)；
+    * 最大并发度上限 `<= 3`；任一项不满足时降级为单线程串行派发；
+    * 收到各专题交付后推入反馈验收队列 (FIFO) 逐个独立执行双轮驱动质检与门禁核验，不通过项下发 `DELIVERABLE_REJECTED` 驳回重修，互不干扰。
 1. **寻找专题会话**: 查阅 `.agents/task-loop/sessions.json`，若存在对应领域的长期专题会话，直接执行步骤 3；
-2. **没有则新建**: 若为全新领域，按规范调用 `agentapi new-conversation --title="[专题名称] 功能1 & 功能2" "<prompt>"` 创建真实持久顶层专题会话并注册；若不知如何创建则先查阅文档或向用户询问；
-3. **Sidebus 定向发信**: 按照四大法定板块组织完整派单报文，通过 sidebus 管道调用 `send_message(recipient, message)` 下发任务，严禁主会话擅自拉起临时子代理代劳。
+2. **没有则新建**: 若为全新领域且需要长期沉淀，按规范调用 `agentapi new-conversation --title="[01]-[xxx]" "<prompt>"`（或使用 `new-session` / `session-init`）创建持久顶层专题会话并注册；
+3. **Sidebus 定向发信**: 按上述板块组织完整派单报文，通过轻量派单或可选文件状态机发送任务并跟踪验收。
 
 
 ---

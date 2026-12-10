@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const agyService = require('./providers/agy_conversation_service');
 
 function normalizePath(p) {
   if (!p) return '';
@@ -83,12 +84,50 @@ function loadRegistrySessions(projectRoot) {
   return map;
 }
 
+function mergeTags(annotationsTags, metadataTags) {
+  const merged = [];
+  for (const list of [annotationsTags, metadataTags]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const val = String(item).trim();
+      if (val && !merged.includes(val)) merged.push(val);
+    }
+  }
+  return merged;
+}
+
+function loadServiceConversationMap(options = {}) {
+  const isOffline = Boolean(options.offline || options.brainPath);
+  if (isOffline) return null;
+
+  const env = options.env || process.env;
+  const service = options.serviceClient || agyService;
+  if (!service.isAvailable({ env })) return null;
+
+  const convMap = new Map();
+  try {
+    const listRes = service.listConversationsSync(
+      { includeArchived: Boolean(options.includeArchived), pageSize: 100 },
+      { env, timeoutMs: options.serviceTimeoutMs || 2000 }
+    );
+    if (listRes && listRes.ok && Array.isArray(listRes.conversations)) {
+      for (const conv of listRes.conversations) {
+        if (conv && conv.id) convMap.set(conv.id, conv);
+      }
+    }
+  } catch (_) {}
+  return convMap;
+}
+
 function inspectAgySessions(options = {}) {
   const projectRootStr = options.root || '.';
   const projectRoot = normalizePath(projectRootStr);
   const rawProjectRoot = path.resolve(projectRootStr);
   const activeWindowMinutes = options.activeWindow || 30;
   const brainDir = options.brainPath ? path.resolve(options.brainPath) : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+  const serviceConvMap = loadServiceConversationMap(options);
+  const env = options.env || process.env;
+  const service = options.serviceClient || agyService;
 
   const registryMap = loadRegistrySessions(rawProjectRoot);
 
@@ -192,7 +231,7 @@ function inspectAgySessions(options = {}) {
       status = regInfo.is_registered ? 'IDLE_SLEEPING' : 'UNREGISTERED';
     }
 
-    results.push({
+    const sessionEntry = {
       session_id: convId,
       title: regInfo.title,
       module_key: regInfo.module_key,
@@ -206,7 +245,41 @@ function inspectAgySessions(options = {}) {
       memory_doc: regInfo.memory_doc,
       recent_prompt: recentPrompt,
       deep_link: `conversation://${convId}`
-    });
+    };
+
+    if (serviceConvMap) {
+      let conv = serviceConvMap.get(convId);
+      if (!conv && results.length < 20 && options.fetchMissingDetails !== false) {
+        try {
+          const getRes = service.getConversationSync(convId, { env, timeoutMs: options.serviceTimeoutMs || 1500 });
+          if (getRes && getRes.ok && getRes.conversation) {
+            conv = getRes.conversation;
+          }
+        } catch (_) {}
+      }
+      if (conv) {
+        const annotations = conv.annotations && typeof conv.annotations === 'object' ? conv.annotations : {};
+        const metadata = conv.metadata && typeof conv.metadata === 'object' ? conv.metadata : {};
+        const state = conv.state && typeof conv.state === 'object' ? conv.state : {};
+        const annTitle = annotations.title ? String(annotations.title).trim() : '';
+        const summary = state.summary ? String(state.summary).trim() : '';
+        const sidebarTitle = annTitle || summary || regInfo.title;
+        const runState = state.runState || null;
+
+        sessionEntry.runState = runState;
+        sessionEntry.sidebar_title = sidebarTitle;
+        sessionEntry.project_id = metadata.projectId || null;
+        sessionEntry.tags = mergeTags(annotations.tags, metadata.tags);
+        if (!regInfo.is_registered && (annTitle || summary)) {
+          sessionEntry.title = annTitle || summary;
+        }
+        if (runState === 'RUN_STATE_RUNNING') {
+          sessionEntry.status = regInfo.is_registered ? 'ACTIVE' : 'UNREGISTERED_ACTIVE';
+        }
+      }
+    }
+
+    results.push(sessionEntry);
   }
 
   // Sort: Main session first, then active sessions, then by last active timestamp descending
@@ -248,6 +321,16 @@ function printTable(report) {
 
     console.log(`\n${i + 1}. ${s.title}  ${roleTag}  ${statusTag}`);
     console.log(`   * 会话 ID     : ${s.session_id}`);
+    if (s.sidebar_title && s.sidebar_title !== s.title) {
+      console.log(`   * 侧边栏标题 : ${s.sidebar_title}`);
+    }
+    if (s.runState || s.project_id || (Array.isArray(s.tags) && s.tags.length > 0)) {
+      const metaParts = [];
+      if (s.runState) metaParts.push(`runState=${s.runState}`);
+      if (s.project_id) metaParts.push(`projectId=${s.project_id}`);
+      if (Array.isArray(s.tags) && s.tags.length > 0) metaParts.push(`tags=${s.tags.join(',')}`);
+      console.log(`   * 运行态元信息: ${metaParts.join(' | ')}`);
+    }
     console.log(`   * 步数 / 活跃 : ${s.steps} Steps | ${s.last_active_relative} (${s.last_active_at || 'N/A'})`);
     if (s.memory_doc) {
       console.log(`   * 受控记忆   : ${s.memory_doc}`);
@@ -1038,6 +1121,7 @@ if (require.main === module) {
   let baselineSize = null;
   let freshWindowSec = 30;
   let skipRpc = false;
+  let offline = false;
   let autoWake = false;
   let autoWakeMessage = null;
 
@@ -1062,6 +1146,8 @@ if (require.main === module) {
       freshWindowSec = parseInt(args[++i], 10) || 30;
     } else if (args[i] === '--skip-rpc') {
       skipRpc = true;
+    } else if (args[i] === '--offline') {
+      offline = true;
     } else if (args[i] === '--auto-wake') {
       autoWake = true;
       if (args[i + 1] && !args[i + 1].startsWith('--')) {
@@ -1083,6 +1169,7 @@ if (require.main === module) {
       console.log(`  --baseline-size <bytes>     Dispatch baseline transcript size in bytes`);
       console.log(`  --fresh-window-sec <sec>    Window in seconds for fresh step calculation (default: 30)`);
       console.log(`  --skip-rpc                  Skip AgentAPI metadata query`);
+      console.log(`  --offline                   Disable ConversationService HTTP+JSON enrichment`);
       console.log(`  --auto-wake [wake_msg]      Auto-wake target session via agentapi if dormant/not working`);
       console.log(`  --json                      Output raw JSON instead of table`);
       process.exit(0);
@@ -1116,7 +1203,7 @@ if (require.main === module) {
     process.exit(0);
   }
 
-  const report = inspectAgySessions({ root, brainPath, activeWindow });
+  const report = inspectAgySessions({ root, brainPath, activeWindow, offline });
   if (isJson) {
     console.log(JSON.stringify(report, null, 2));
   } else {

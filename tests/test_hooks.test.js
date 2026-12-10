@@ -39,6 +39,15 @@ function testHooks() {
           is_main: false,
           created_at: '2026-08-25T05:48:23Z',
           last_active_at: '2026-08-25T05:48:23Z'
+        },
+        {
+          session_id: 'idle-topic-uuid-7777',
+          title: '[空闲专题] 无阻塞任务专题',
+          summary: '空闲专题协同测试',
+          memory_docs: ['docs/memory/idle.md'],
+          is_main: false,
+          created_at: '2026-08-25T05:48:23Z',
+          last_active_at: '2026-08-25T05:48:23Z'
         }
       ],
       modules: {
@@ -46,6 +55,11 @@ function testHooks() {
           session_id: 'hook-topic-uuid-5678',
           title: '[钩子专题] Hooks体系 & 状态拦截',
           memory_docs: ['docs/memory/hook.md']
+        },
+        idle_mod: {
+          session_id: 'idle-topic-uuid-7777',
+          title: '[空闲专题] 无阻塞任务专题',
+          memory_docs: ['docs/memory/idle.md']
         }
       }
     };
@@ -85,8 +99,18 @@ function testHooks() {
     assert.ok(Array.isArray(mainRes.injectSteps), 'injectSteps must be an array');
     assert.strictEqual(mainRes.injectSteps.length, 1);
     const mainMsg = mainRes.injectSteps[0].ephemeralMessage;
-    assert.ok(mainMsg.includes('是否主会话: 是 (Main Thread)'));
-    assert.ok(mainMsg.includes('[主会话] 任务编排 & 治理中枢'));
+    assert.ok(mainMsg.includes('身份: 主会话 (Main Thread) | 专题: [主会话] 任务编排 & 治理中枢'));
+    assert.ok(mainMsg.includes('关联记忆: docs/MEMORY.md'));
+    assert.ok(mainMsg.includes('session-memory-workflow'));
+    assert.ok(mainMsg.includes('/run-workflow'));
+    assert.ok(mainMsg.includes('/swarm'));
+    assert.strictEqual(mainMsg.includes('Turn #'), false);
+    assert.strictEqual(mainMsg.includes('专题集群态势:'), false);
+    assert.strictEqual(mainMsg.includes('严禁主会话自身直接编辑模块业务代码'), false);
+    assert.ok(mainMsg.length <= 350, `Main hook injection must stay <= 350 chars, got ${mainMsg.length}`);
+
+    const mainResTurn15 = processInjectPayload({ ...mainPayload, invocationNum: 15 });
+    assert.strictEqual(mainResTurn15.injectSteps[0].ephemeralMessage, mainMsg, 'Hook output must stay byte-identical across turns for KV Cache');
 
     // 1.2 Topic session test (with active task and memory docs)
     const topicDetails = getSessionDetails('hook-topic-uuid-5678', sessionsData);
@@ -105,13 +129,27 @@ function testHooks() {
     assert.strictEqual(topicRes.injectSteps.length, 1);
     const msg = topicRes.injectSteps[0].ephemeralMessage;
     assert.ok(msg.includes('会话 ID: hook-topic-uuid-5678'));
-    assert.ok(msg.includes('是否主会话: 否 (Topic Session)'));
-    assert.ok(msg.includes('专题主题: [钩子专题] Hooks体系 & 状态拦截'));
-    assert.ok(msg.includes('所属模块: hook'));
-    assert.ok(msg.includes('创建时间: 2026-08-25T05:48:23Z'));
-    assert.ok(msg.includes('关联记忆文档: docs/memory/hook.md'));
-    assert.ok(msg.includes('TASK-HOOK-01'));
-    assert.ok(msg.includes('Allowlist'));
+    assert.ok(msg.includes('身份: 专题会话 (Topic Session) | 模块: hook | 专题: [钩子专题] Hooks体系 & 状态拦截'));
+    assert.ok(msg.includes('关联记忆: docs/memory/hook.md'));
+    assert.ok(msg.includes('活跃任务 [TASK-HOOK-01]:'));
+    assert.ok(msg.includes('Allowlist:'));
+    assert.ok(msg.includes('send_message(recipient='));
+    assert.strictEqual(msg.includes('Turn #'), false);
+    assert.ok(msg.length <= 420, `Topic hook injection must stay <= 420 chars, got ${msg.length}`);
+
+    // 1.2b Idle topic session (without blocking task) allows direct user assistance + optional send_message
+    const idleTopicRes = processInjectPayload({
+      conversationId: 'idle-topic-uuid-7777',
+      workspacePaths: [tempDir],
+      invocationNum: 1,
+      isTest: true
+    });
+    assert.strictEqual(idleTopicRes.injectSteps.length, 1);
+    const idleMsg = idleTopicRes.injectSteps[0].ephemeralMessage;
+    assert.ok(idleMsg.includes('身份: 专题会话 (Topic Session)'));
+    assert.ok(idleMsg.includes('无阻塞派单时可直接协助本领域'));
+    assert.ok(idleMsg.includes('send_message(recipient='));
+    assert.strictEqual(idleMsg.includes('严禁擅自修改业务代码'), false);
 
     // 1.3 Unregistered session fallback
     const unknownDetails = getSessionDetails('unknown-uuid-9999', sessionsData);
@@ -128,12 +166,29 @@ function testHooks() {
     assert.strictEqual(unknownRes.injectSteps.length, 1);
     const unknownMsg = unknownRes.injectSteps[0].ephemeralMessage;
     assert.ok(unknownMsg.includes('unknown-uuid-9999'));
-    assert.ok(unknownMsg.includes('是否主会话: 待定 (Unregistered)'));
-    assert.ok(unknownMsg.includes('未注册会话 (Unregistered Session)'));
-    assert.ok(unknownMsg.includes('角色定位: [待定 / 初始会话]'));
-    assert.ok(unknownMsg.includes('当前会话未在 task-loop 状态机中注册。本项目主治理中枢为'));
-    assert.ok(unknownMsg.includes('当前会话严禁执行 /init 初始化或擅自创建专题会话'));
+    assert.ok(unknownMsg.includes('身份: 未注册会话 (Unregistered)'));
+    assert.ok(unknownMsg.includes('main-thread-uuid-1234'));
+    assert.ok(unknownMsg.includes('/swarm'));
+    assert.ok(unknownMsg.includes('/run-workflow'));
+    assert.ok(unknownMsg.includes('/session-init'));
+    assert.ok(unknownMsg.includes('session-memory-workflow'));
+    assert.strictEqual(unknownMsg.includes('Turn #'), false);
+    assert.strictEqual(unknownMsg.includes('严禁执行 /init'), false);
     assert.strictEqual(unknownMsg.includes('[Plugin: task-loop | 专题会话约束规则]'), false);
+
+    // 1.4 Skip injection when workspace lacks .agents/task-loop registry
+    const emptyWs = fs.mkdtempSync(path.join(os.tmpdir(), 'test_hooks_empty_'));
+    try {
+      const emptyRes = processInjectPayload({
+        conversationId: 'any-uuid-0000',
+        workspacePaths: [emptyWs],
+        vendor: 'antigravity',
+        isTest: true
+      });
+      assert.deepStrictEqual(emptyRes.injectSteps, [], 'Must skip injection when workspace has no task-loop registry');
+    } finally {
+      fs.rmSync(emptyWs, { recursive: true, force: true });
+    }
 
     // ==========================================
     // 2. Test PreToolUse Allowlist Enforcement
@@ -458,6 +513,127 @@ function testHooks() {
       }
     }, {}, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
     assert.strictEqual(agy2BatchAllow.decision, 'allow');
+
+    // 2.12 Coexistence & Active Task-Scoped Gate:
+    // (a) Main session direct edit of business code -> Allowed in default mode; Denied under TASK_LOOP_STRICT_GATE=1
+    const mainDirectPayload = {
+      conversationId: 'main-thread-uuid-1234',
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: {
+        name: 'write_file',
+        args: { Path: path.join(tempDir, 'src', 'main_direct.js'), Content: '// ok' }
+      }
+    };
+    assert.strictEqual(
+      processAllowlistPayload(mainDirectPayload, { TASK_LOOP_ALLOWLIST: '' }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']).decision,
+      'allow',
+      'Main session direct business code edit must be allowed in default mode'
+    );
+    assert.strictEqual(
+      processAllowlistPayload(mainDirectPayload, { TASK_LOOP_ALLOWLIST: '', TASK_LOOP_STRICT_GATE: '1' }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']).decision,
+      'deny',
+      'Main session business code edit must be denied under TASK_LOOP_STRICT_GATE=1'
+    );
+
+    // (b) Unregistered /swarm, /run-workflow, invoke_subagent workers -> Allowed in default mode; Denied under TASK_LOOP_STRICT_GATE=1
+    const swarmWorkerUuid = '33333333-4444-4555-8666-777777777777';
+    for (const toolCall of [
+      { name: 'write_file', args: { Path: path.join(tempDir, 'src', 'swarm_worker.js'), Content: '// swarm' } },
+      { name: 'edit_file', args: { Path: path.join(tempDir, 'src', 'workflow_agent.js'), Target: 'a', Replacement: 'b' } },
+      { name: 'mcp_agy-fast_fast_apply_edits', args: { cwd: tempDir, edits: [{ path: 'src/subagent_batch.js' }] } }
+    ]) {
+      const swarmRes = processAllowlistPayload({
+        conversationId: swarmWorkerUuid,
+        workspacePaths: [tempDir],
+        cwd: tempDir,
+        hookEventName: 'PreToolUse',
+        toolCall
+      }, { TASK_LOOP_ALLOWLIST: '' }, ['node', 'enforce_allowlist.js']);
+      assert.strictEqual(swarmRes.decision, 'allow', `Unregistered worker ${toolCall.name} must be allowed in default mode`);
+
+      const swarmStrictRes = processAllowlistPayload({
+        conversationId: swarmWorkerUuid,
+        workspacePaths: [tempDir],
+        cwd: tempDir,
+        hookEventName: 'PreToolUse',
+        toolCall
+      }, { TASK_LOOP_ALLOWLIST: '', TASK_LOOP_STRICT_GATE: '1' }, ['node', 'enforce_allowlist.js']);
+      assert.strictEqual(swarmStrictRes.decision, 'deny', `Unregistered worker ${toolCall.name} must be denied under TASK_LOOP_STRICT_GATE=1`);
+    }
+
+    // (c) Idle topic session without active task -> Allowed in default mode; Denied under TASK_LOOP_STRICT_GATE=1
+    const idleWritePayload = {
+      conversationId: 'idle-topic-uuid-7777',
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src', 'idle_topic.js'), Content: '// idle' } }
+    };
+    assert.strictEqual(
+      processAllowlistPayload(idleWritePayload, { TASK_LOOP_ALLOWLIST: '' }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']).decision,
+      'allow',
+      'Idle topic without active allowlist task must be allowed in default mode'
+    );
+    assert.strictEqual(
+      processAllowlistPayload(idleWritePayload, { TASK_LOOP_ALLOWLIST: '', TASK_LOOP_STRICT_GATE: '1' }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']).decision,
+      'deny',
+      'Idle topic without allowlist must be denied under TASK_LOOP_STRICT_GATE=1'
+    );
+
+    // (d) Active task claimed via dispatch/*.json -> Enforces allowlist strictly on AGY 2.0 tools
+    const dispatchDir = path.join(agentDir, 'dispatch');
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(path.join(dispatchDir, 'run-dispatch-01.json'), JSON.stringify({
+      task_id: 'TASK-DISPATCH-01',
+      target_thread_id: 'idle-topic-uuid-7777',
+      allowlist: ['scripts/dispatch_only/'],
+      created_at: '2026-12-07T00:00:00Z'
+    }, null, 2), 'utf8');
+
+    assert.strictEqual(
+      processAllowlistPayload({
+        conversationId: 'idle-topic-uuid-7777',
+        workspacePaths: [tempDir],
+        cwd: tempDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'scripts', 'dispatch_only', 'ok.js'), Content: '// ok' } }
+      }, { TASK_LOOP_ALLOWLIST: '' }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']).decision,
+      'allow'
+    );
+    const dispatchDeny = processAllowlistPayload({
+      conversationId: 'idle-topic-uuid-7777',
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: { name: 'edit_file', args: { Path: path.join(tempDir, 'src', 'out_of_dispatch.js'), Target: 'a', Replacement: 'b' } }
+    }, { TASK_LOOP_ALLOWLIST: '' }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
+    assert.strictEqual(dispatchDeny.decision, 'deny');
+    assert.ok(dispatchDeny.reason.includes('ALLOWLIST_EXPANSION_REQUEST'));
+
+    // (e) Active task claimed via TASK_LOOP_ALLOWLIST on unregistered worker -> Enforces allowlist strictly
+    const envAllowRes = processAllowlistPayload({
+      conversationId: swarmWorkerUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'scripts', 'hooks', 'scoped_worker.js'), Content: '// ok' } }
+    }, { TASK_LOOP_ALLOWLIST: JSON.stringify(['scripts/hooks/']) }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
+    assert.strictEqual(envAllowRes.decision, 'allow');
+
+    const envDenyRes = processAllowlistPayload({
+      conversationId: swarmWorkerUuid,
+      workspacePaths: [tempDir],
+      cwd: tempDir,
+      hookEventName: 'PreToolUse',
+      toolCall: {
+        name: 'mcp_agy-fast_fast_apply_edits',
+        args: { cwd: tempDir, edits: [{ path: 'src/worker_oob.js' }] }
+      }
+    }, { TASK_LOOP_ALLOWLIST: JSON.stringify(['scripts/hooks/']) }, ['node', 'enforce_allowlist.js', '--vendor', 'antigravity']);
+    assert.strictEqual(envDenyRes.decision, 'deny');
+    assert.ok(envDenyRes.reason.includes('ALLOWLIST_EXPANSION_REQUEST'));
 
     console.log('All Node.js Hook Unit Tests PASSED!');
   } finally {

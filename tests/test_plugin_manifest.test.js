@@ -70,16 +70,52 @@ function runPluginManifestTests() {
   const rulesPath = path.join(rootDir, 'rules', 'task-loop-governance.md');
   assert.strictEqual(fs.existsSync(rulesPath), true, 'rules/task-loop-governance.md must exist');
 
-  // 4. Verify independent skills (hook is background interceptor, not an exposed skill)
-  const expectedSkills = ['task-loop', 'session-control', 'subagent', 'init', 'new-session', 'discuss'];
+  // 4. Verify 15 integrated skills (legacy workflow/task-loop/create-task and hook must not exist)
+  const expectedSkills = [
+    'session-memory-workflow',
+    'session-control',
+    'subagent',
+    'init',
+    'session-init',
+    'new-session',
+    'rebuild-session',
+    'discuss',
+    'explore',
+    'bugfix-dev',
+    'project-memory',
+    'memory-get',
+    'memory-put',
+    'memory-init',
+    'session-gotcha-extractor',
+  ];
+  assert.deepStrictEqual(
+    pluginData.capabilities.skills,
+    expectedSkills.map((skillName) => `skills/${skillName}`),
+    'plugin.json capabilities.skills must declare the exact 15 integrated skills',
+  );
   for (const skillName of expectedSkills) {
     const skillPath = path.join(rootDir, 'skills', skillName, 'SKILL.md');
     assert.strictEqual(fs.existsSync(skillPath), true, `skills/${skillName}/SKILL.md must exist`);
     const content = fs.readFileSync(skillPath, 'utf8');
-    assert.ok(content.startsWith('---'), `skills/${skillName}/SKILL.md must have YAML frontmatter`);
-    assert.ok(content.includes('description: "[task-loop]'), `skills/${skillName}/SKILL.md description must start with [task-loop]`);
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    assert.ok(fmMatch, `skills/${skillName}/SKILL.md must have valid YAML frontmatter`);
+    assert.ok(new RegExp(`^name:\\s*['"]?${skillName}['"]?\\s*$`, 'm').test(fmMatch[1]), `skills/${skillName}/SKILL.md name must match directory`);
+    assert.ok(/^description:\s*\S+/m.test(fmMatch[1]), `skills/${skillName}/SKILL.md must declare non-empty description`);
   }
-  assert.strictEqual(fs.existsSync(path.join(rootDir, 'skills', 'hook')), false, 'skills/hook must NOT exist as an exposed skill');
+  const mergedEntryPath = path.join(rootDir, 'skills', 'session-memory-workflow', 'SKILL.md');
+  assert.ok(Buffer.byteLength(fs.readFileSync(mergedEntryPath, 'utf8'), 'utf8') <= 2048, 'skills/session-memory-workflow/SKILL.md must fit within 2048 UTF-8 bytes');
+  assert.strictEqual(
+    fs.existsSync(path.join(rootDir, 'skills', 'session-memory-workflow', 'references', 'dispatch-runtime.md')),
+    true,
+    'skills/session-memory-workflow/references/dispatch-runtime.md must exist',
+  );
+  for (const retiredSkill of ['hook', 'workflow', 'task-loop', 'create-task']) {
+    assert.strictEqual(
+      fs.existsSync(path.join(rootDir, 'skills', retiredSkill)),
+      false,
+      `skills/${retiredSkill} must NOT exist as an exposed skill`,
+    );
+  }
 
   // 5. Verify ZCode plugin layer (ZCode branch adaptation)
   const zcodeManifestPath = path.join(rootDir, '.zcode-plugin', 'plugin.json');
@@ -122,7 +158,7 @@ function runPluginManifestTests() {
     );
   }
 
-  console.log('Node.js Plugin Manifest & 5 Independent Skills Tests PASSED!');
+  console.log('Node.js Plugin Manifest & 15 Integrated Skills Tests PASSED!');
 }
 
 runPluginManifestTests();

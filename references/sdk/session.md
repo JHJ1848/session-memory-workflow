@@ -1,6 +1,8 @@
 # [SDK Session] 跨厂商 SessionProvider 抽象与状态机持久化规范
 
-本文档定义了 `task-loop` 中跨厂商会话（Session / Subagent / Thread）控制的标准抽象接口 `SessionProvider`，聚焦 Google Antigravity、OpenAI Codex 与 Anthropic Claude Code 三大主流厂商，规范化会话发现、启动、发信、管理与响应式唤醒机制，并定义 Schema v4 状态机持久化架构。
+本文档定义了 `task-loop` 中跨厂商会话（Session / Subagent / Thread）控制的标准抽象接口 `SessionProvider`，聚焦 Google Antigravity、OpenAI Codex 与 Anthropic Claude Code 三大主流厂商，规范化会话发现、启动、发信、管理、分叉与响应式唤醒机制，并定义 Schema v4/v5 状态机持久化架构。
+
+> **文档格式规范**：内部 `.md` 文档严禁使用 Markdown 表格，统一采用 `json` 代码块或列表描述架构映射与参数契约。
 
 ---
 
@@ -8,11 +10,11 @@
 
 ### 1. 抹平异构环境差异 (Heterogeneous Environment Parity)
 在多厂商 AI 协同研发中，各平台对“会话”的定义、交互协议与存储格式差异巨大：
-* Google Antigravity 采用顶层 Conversation 与即时 Subagent 双层结构，依托 Language Server Sidebus 跨会话发信；
+* Google Antigravity 采用顶层 Conversation 与即时 Subagent 双层结构，结合原生 Sidebus（`send_message`、`invoke_subagent`、`define_subagent`、`manage_subagents`、`schedule`）、原生多代理编排（`/swarm`、`run_workflow`）、`ForkConversation` 分叉以及 `ConversationService` Connect HTTP+JSON（`/product.v1.ConversationService/<Method>`）与 `agentapi` CLI；
 * OpenAI Codex 采用 Thread/Project 结构，依赖环境变量 `CODEX_THREAD_ID` 与 Desktop App Tools/CLI；
 * Anthropic Claude Code 采用项目哈希目录存储 `.jsonl`，依赖 Hooks stdin JSON 提取会话 ID，并通过无头 `-p` 派发任务。
 
-`SessionProvider` 建立高度一致的抽象层，将上层调度逻辑与底层宿主实现完全解耦，支持一套编排流水线驱动三大平台。Codex Provider 的实现级接口另提供 `read/read_async`，用于在 formal threadId 上读取异步 Host Adapter 结果。
+`SessionProvider` 建立高度一致的抽象层，将上层调度逻辑与底层宿主实现解耦，支持一套编排流水线驱动三大平台。Codex Provider 的实现级接口另提供 `read/read_async`，用于在 formal threadId 上读取异步 Host Adapter 结果。
 
 ### 2. 六大核心原语契约 (Six Standard Primitives)
 
@@ -24,7 +26,7 @@
 │ 2. scan_project_sessions(project_root) -> SessionMetadata[]             │
 │ 3. spawn(role, prompt, workspace, model) -> string (session_id)        │
 │ 4. send(conversation_id, message_payload) -> void                      │
-│ 5. manage(action: 'list'|'kill'|'status', conversation_ids) -> Result  │
+│ 5. manage(action: 'list'|'kill'|'status'|'update', ids) -> Result      │
 │ 6. await_reply() -> ReactiveWakeup / Callback                          │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -54,53 +56,59 @@ Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪�
 [
   {
     "primitive": "get_current_session_id",
-    "antigravity": "宿主在每轮上下文 <user_information> 中自动注入 Conversation ID",
+    "antigravity": "宿主在每轮上下文 <user_information> 中注入 Conversation ID，并在 shell 注入 ANTIGRAVITY_CONVERSATION_ID 与 ANTIGRAVITY_PROJECT_ID",
     "codex": "严格读取环境变量 CODEX_THREAD_ID 或 CODEX_SESSION_ID",
     "claude_code": "由 Hooks stdin JSON 的 .session_id 字段提取并注入"
   },
   {
     "primitive": "scan_project_sessions",
-    "antigravity": "扫描 $AppDataDir/brain/*/transcript.jsonl 提取当前工作区关联会话",
+    "antigravity": "扫描 ~/.gemini/antigravity/brain/*/transcript.jsonl，在线模式且未传 customBrainPath/--offline 时结合 ConversationService.ListConversations/GetConversation 补充 runState、sidebar_title、project_id 与 tags",
     "codex": "读取 $CODEX_HOME/sessions/YYYY/MM/DD/*.jsonl 校验 cwd 路径",
     "claude_code": "解析 ~/.claude/projects/<munged-cwd>/<session-id>.jsonl"
   },
   {
     "primitive": "spawn",
-    "antigravity": "持久专题: agentapi new-conversation; 临时隔离代理: invoke_subagent",
+    "antigravity": "持久顶层会话: ConversationService.CreateConversation (支持显式 projectId) 或 agentapi new-conversation; 历史分叉: ForkConversation (branch-session); 临时隔离代理: invoke_subagent / define_subagent; 批量编排: /swarm & run_workflow",
     "codex": "Desktop: create_thread; CLI: 命令行启动新线程",
     "claude_code": "子进程调用 claude -p \"<prompt>\" 或无头拉起"
   },
   {
     "primitive": "send",
-    "antigravity": "上下文发信: send_message 原生工具; 跨进程发信: agentapi send-message",
+    "antigravity": "上下文内通信: send_message 原生工具; 跨进程/跨项目通信: agentapi send-message [--title=...] 与 manage_agy_conversation cross-send (执行 GOTCHA-002 四变量净化)",
     "codex": "Desktop: send_message_to_thread; CLI: codex queue --thread <id> --message <text>",
     "claude_code": "无头派发: claude -p \"<task>\" --session-id <uuid> --output-format json; 续接: claude --resume <id>"
   },
   {
     "primitive": "manage",
-    "antigravity": "原生工具 manage_subagents (list / kill / status)",
+    "antigravity": "临时子代理: manage_subagents (list/kill/kill_all); 定时与后台任务: schedule / manage_task; 持久顶层会话: ConversationService (GetConversation / UpdateConversation 实时修改左侧目录 title/archived/pinned/starred/tags/conversationGroupId / DeleteConversation) 与 manage_agy_conversation.{js,py}",
     "codex": "Desktop: list_threads / wait_threads; CLI 查询",
     "claude_code": "CLI 命令: claude agents --json [--all] [--cwd <path>]"
   },
   {
     "primitive": "await_reply",
-    "antigravity": "系统原生 Reactive Wakeup (结束本轮工具调用即可自动挂起等待唤醒)",
+    "antigravity": "系统原生 Reactive Wakeup (结束本轮工具调用即可自动挂起等待唤醒)，或通过 schedule TimerCondition 在匹配回执到达时提前唤醒",
     "codex": "Desktop wait_threads 或 CLI 进程退出码等待",
     "claude_code": "无头 CLI 进程阻塞等待退出或流式 stream-json 监听"
   }
 ]
 ```
 
+### AGY `ConversationService` Connect HTTP+JSON 与跨项目调度要点
+* **零外部依赖客户端**：`scripts/providers/agy_conversation_service.{js,py}` 读取 `ANTIGRAVITY_LS_ADDRESS`（支持 `host:port` 或 `http(s)://...`）、`ANTIGRAVITY_CSRF_TOKEN`、`ANTIGRAVITY_PROJECT_ID`、`ANTIGRAVITY_CONVERSATION_ID`，调用 `POST http(s)://<address>/product.v1.ConversationService/<Method>`，携带请求头 `Content-Type: application/json`、`Connect-Protocol-Version: 1`、`x-antigravity-csrf-token: <token>`；未配置地址或令牌时返回 `{ available: false, ok: false, reason }`。
+* **左侧目录实时改名与状态同步**：`scripts/manage_agy_conversation.{js,py} rename` / `update` 调用 `UpdateConversation` 实时修改侧边栏标题/置顶/星标/归档/标签/分组，并在传入 `--workspace` 时通过 `task_loop_state` 原子同步 `.agents/task-loop/sessions.json`、`sessions.antigravity.json` 与 `topics.json`。
+* **跨项目请求通信 (`cross-send`)**：通过 `--target-id` 或 `--target-workspace <dir> --module <key>` 解析目标会话 ID，先清理 `ANTIGRAVITY_CONVERSATION_ID`、`ANTIGRAVITY_TRAJECTORY_ID`、`ANTIGRAVITY_SOURCE_METADATA`、`ANTIGRAVITY_PROJECT_ID` 四个环境变量再调用 `agentapi send-message`；目标缺失且传入 `--create-if-missing --target-project-id <id>` 时调用 `CreateConversation` 跨项目新建。
+
 ---
 
-## 三、Schema v4 厂商顶层分区状态机持久化架构 (Persistence Architecture)
+## 三、Schema v4/v5 厂商顶层分区状态机持久化架构 (Persistence Architecture)
 
 ### 1. 顶层厂商独立分区原理
-为了杜绝多 Agent 协同工作时的状态相互踩踏与并发锁死，`.agents/task-loop/sessions.json` 与 `topics.json` 采用 **Schema v4 顶层厂商独立分区架构**：
+为了杜绝多 Agent 协同工作时的状态相互踩踏与并发锁死，`.agents/task-loop/sessions.json` 与 `topics.json` 采用 **Schema v4/v5 顶层厂商独立分区架构**：
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 5,
+  "revision": 1,
   "vendors": {
     "antigravity": {
       "main_thread_id": "<main-thread-id>",
@@ -132,7 +140,7 @@ Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪�
 ### 2. 核心持久化特性
 1. **物理隔离镜像**：同时自动同步写出 `sessions.<vendor>.json` 镜像物理文件，供单厂商轻量工具直读；
 2. **粘性绑定保护 (Sticky Binding Lock)**：当执行初始化与重连扫描时，当前厂商分区内已存在的有效会话绑定（`resumable === true` 且存在 formal 物理 ID）优先予以锁定保留，严禁覆盖重建；
-3. **精准只读查询 (Query CLI)**：查询状态必须调用 `node scripts/query_task_loop_state.js --vendor <v> --key <dot.path>`，杜绝全量加载大 JSON。
+3. **精准只读查询 (Query CLI)**：查询状态必须调用 `node scripts/query_task_loop_state.js --vendor <v> --key <dot.path>`，杜绝全量加载大 JSON；写入统一通过 `task_loop_state` 锁与原子写入。
 
 ---
 
@@ -142,9 +150,8 @@ Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪�
 
 ```javascript
 // session_provider.js - 零依赖 Node.js 18+ 标准实现
-const { execSync, spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+const { execSync } = require('child_process');
+const agyService = require('./providers/agy_conversation_service');
 
 class SessionProvider {
   constructor(vendor = 'antigravity', wsRoot = process.cwd()) {
@@ -156,8 +163,14 @@ class SessionProvider {
     if (this.vendor === 'codex') {
       return process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID || null;
     }
-    // AGY 会话由 Hook / 上下文传递
     return process.env.ANTIGRAVITY_CONVERSATION_ID || null;
+  }
+
+  async rename(conversationId, title) {
+    if (this.vendor === 'antigravity') {
+      return await agyService.updateConversation(conversationId, { title });
+    }
+    return { ok: false, reason: 'Unsupported vendor for live rename' };
   }
 
   async send(conversationId, message) {
@@ -170,9 +183,15 @@ class SessionProvider {
           toolSummary: 'Cross-session dispatch'
         });
       }
-      // CLI 降级通道
+      // CLI 降级通道（需先按 GOTCHA-002 清理 4 个 ANTIGRAVITY_* 环境变量）
+      const cleanEnv = { ...process.env };
+      delete cleanEnv.ANTIGRAVITY_CONVERSATION_ID;
+      delete cleanEnv.ANTIGRAVITY_TRAJECTORY_ID;
+      delete cleanEnv.ANTIGRAVITY_SOURCE_METADATA;
+      delete cleanEnv.ANTIGRAVITY_PROJECT_ID;
       execSync(`agentapi.bat send-message ${conversationId} "${message.replace(/"/g, '\\"')}"`, {
         cwd: this.wsRoot,
+        env: cleanEnv,
         stdio: 'inherit'
       });
       return;
@@ -183,7 +202,6 @@ class SessionProvider {
         cwd: this.wsRoot,
         stdio: 'inherit'
       });
-      return;
     }
   }
 }
@@ -197,7 +215,7 @@ module.exports = { SessionProvider };
 # session_provider.py - 零 pip 依赖 Python 3.8+ 标准实现
 import os
 import subprocess
-from typing import Optional, Dict, Any
+from typing import Optional
 
 class SessionProvider:
     def __init__(self, vendor: str = "antigravity", ws_root: str = "."):
@@ -217,6 +235,8 @@ class SessionProvider:
                 check=True
             )
 ```
+
+---
 
 ## 五、QuestionProvider 与第四个跨切面边界
 
@@ -246,10 +266,12 @@ QuestionProvider 是现有契约支柱，负责需要用户选择或确认的交
 ## 六、看门狗巡检与开发陷阱 (Gotchas)
 
 1. **[Gotcha 1] 杜绝 Polling 轮询的 Token 消耗**：
-   在 AGY 中派遣任务后，严禁编写死循环轮询 `manage_subagents(status)`；必须结束当前 Turn 利用 Reactive Wakeup 机制挂起，等待系统自动唤醒。
+   在 AGY 中派遣任务后，严禁编写死循环轮询 `manage_subagents(status)`；必须结束当前 Turn 利用 Reactive Wakeup 机制挂起，等待系统自动唤醒，或使用 `schedule` 挂载定时器（搭配 `TimerCondition` 在匹配回执到达时提前取消）。
 2. **[Gotcha 2] 双阶梯看门狗真活跃核验 (30s Probe -> 120s Audit)**：
    主会话派单后，执行 30s 响应探针（`inspect_agy_sessions.js --probe-dispatch`），严格核验是否存在实际 `MODEL` 工作步；若未激活，严禁挂载 120s 巡检进入盲等，必须输出告警卡并补发唤醒；仅当确凿激活后方可挂载 120s 巡检。
 3. **[Gotcha 3] 跨会话发信 UI 折叠卡**：
    `send_message` 在前端以 `Message from Root Agent v` 折叠卡呈现，不会伪造用户气泡；目标专题完成任务后必须通过 `send_message` 反向交付，触发主中枢验收。
-4. **[Gotcha 4] 环境变量净化 (Environment Sanitization)**：
-   在调用 CLI 拉起独立顶层会话时，必须净化子进程的 `ANTIGRAVITY_CONVERSATION_ID` 等环境变量，防止新会话被识别为嵌套子代理。
+4. **[Gotcha 4] 跨项目环境变量净化 (GOTCHA-002 Environment Sanitization)**：
+   在调用 `agentapi` CLI 拉起独立顶层会话或跨项目发信（如 `manage_agy_conversation cross-send`）时，必须清除子进程的 `ANTIGRAVITY_CONVERSATION_ID`、`ANTIGRAVITY_TRAJECTORY_ID`、`ANTIGRAVITY_SOURCE_METADATA` 与 `ANTIGRAVITY_PROJECT_ID` 四个环境变量，防止会话串线或绑定回父项目。
+5. **[Gotcha 5] 区分会话分叉与新建会话**：
+   需要从既有会话的完整转录历史继续探索时，使用原生 `ForkConversation`（`branch-session`），不要使用 `CreateConversation` 或摘要重放替代；反之跨项目创建全新独立会话时应显式传递目标 `projectId`（因为 `CreateConversation` 不会自动推断调用方项目）。

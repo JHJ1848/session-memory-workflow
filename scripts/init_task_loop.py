@@ -48,7 +48,22 @@ except ImportError:
 
 from codex_model_policy import apply_initial_model_config, configured_model
 import task_loop_state as state_store
-from new_topic_session import is_session_memory_workflow, spawn_root_conversation
+from new_topic_session import (
+    SEMANTIC_TAG_PRESETS,
+    allocate_sequence,
+    collect_used_sequences,
+    extract_sequence_number,
+    format_sequence,
+    format_tag_from_key,
+    format_topic_title,
+    is_generic_template,
+    is_session_memory_workflow,
+    is_standard_topic_title,
+    normalize_h1_title,
+    resolve_topic_fallback_title,
+    spawn_root_conversation,
+    sync_conversation_title,
+)
 
 
 def is_reusable_session(vendor, session):
@@ -100,25 +115,25 @@ def infer_topic_mapping(session, known_memory_keys=None):
 
     if session.get("is_main") or "main" in title_lower or any(k in full_text for k in ["治理中枢", "开发仓库"]):
         module_key = "main"
-        topic_name = "[主会话] 任务编排 & 治理中枢"
+        topic_name = "[00]-[主会话]"
     elif any(k in full_text for k in ["hook", "钩子", "生命周期", "安全门禁"]):
         module_key = "hook"
-        topic_name = "[钩子专题] 生命周期 & 安全门禁"
+        topic_name = format_topic_title(1, SEMANTIC_TAG_PRESETS["hook"])
     elif any(k in full_text for k in ["subagent", "子代理", "动态模板", "编排治理"]):
         module_key = "subagent"
-        topic_name = "[子代理专题] Subagent机制 & 动态模板"
+        topic_name = format_topic_title(1, SEMANTIC_TAG_PRESETS["subagent"])
     elif any(k in full_text for k in ["session_control", "session", "会话控制", "会话管理"]):
         module_key = "session_control"
-        topic_name = "[Session] SDK & Scripting"
+        topic_name = format_topic_title(1, SEMANTIC_TAG_PRESETS["session_control"])
     elif any(k in full_text for k in ["plugin_spec", "plugin", "插件", "marketplace", "zcode"]):
         module_key = "plugin_spec"
-        topic_name = "[插件专题] 多厂商插件规范与导出安装"
+        topic_name = format_topic_title(1, SEMANTIC_TAG_PRESETS["plugin_spec"])
     elif any(k in full_text for k in ["test_spec", "自动化测试", "测试专题"]):
         module_key = "test_spec"
-        topic_name = "[测试专题] 自动化会话创建验证"
+        topic_name = format_topic_title(1, SEMANTIC_TAG_PRESETS["test_spec"])
     elif any(k in full_text for k in ["dashboard", "控制面板", "状态监控", "看板"]):
         module_key = "dashboard"
-        topic_name = "[控制面板专题] 状态监控 & 拖拽交互 (dashboard)"
+        topic_name = format_topic_title(1, SEMANTIC_TAG_PRESETS["dashboard"])
 
     # 严格性校验: 若推断出的 module_key 不在 known_memory_keys 范围内，则不予作为常驻专题模块
     if known_memory_keys and isinstance(known_memory_keys, (list, set)):
@@ -149,7 +164,7 @@ def scan_existing_memory_docs(ws_root):
     memory_docs = []
 
     if os.path.exists(memory_dir) and os.path.isdir(memory_dir):
-        for f in os.listdir(memory_dir):
+        for f in sorted(os.listdir(memory_dir)):
             if f.endswith(".md"):
                 module_key = os.path.splitext(f)[0]
                 abs_path = os.path.join(memory_dir, f)
@@ -163,7 +178,7 @@ def scan_existing_memory_docs(ws_root):
                         bound_session_id = sess_match.group(1)
                     title_match = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
                     if title_match:
-                        raw_title = title_match.group(1)
+                        raw_title = re.sub(r"^专题受控记忆[:：]\s*", "", title_match.group(1), flags=re.IGNORECASE)
                         doc_title = re.sub(r"\[.*?受控记忆.*?\]", "", raw_title)
                         doc_title = re.sub(r"[#\*`]", "", doc_title).strip()
                 except Exception:
@@ -181,91 +196,31 @@ def scan_existing_memory_docs(ws_root):
 
 
 SEMANTIC_TOPIC_PRESETS = {
-    "main": "[主会话] 任务编排 & 治理中枢",
-    "hook": "[钩子专题] 生命周期 & 安全门禁",
-    "subagent": "[子代理专题] Subagent机制 & 动态模板",
-    "session_control": "[Session] SDK & Scripting",
-    "plugin_spec": "[插件专题] 多厂商插件规范与导出安装",
-    "test_spec": "[测试专题] 自动化会话创建验证",
-    "dashboard": "[控制面板专题] 状态监控 & 拖拽交互 (dashboard)",
-    "blender": "[Blender] 模型创建编辑 & 场景检查",
-    "application": "[Application] 场景搭建交互 & 应用系统开发",
+    "main": "[00]-[主会话]",
+    "hook": "[01]-[钩子专题]",
+    "subagent": "[01]-[子代理专题]",
+    "session_control": "[01]-[Session]",
+    "plugin_spec": "[01]-[插件专题]",
+    "test_spec": "[01]-[测试专题]",
+    "dashboard": "[01]-[控制面板专题]",
+    "blender": "[01]-[Blender]",
+    "application": "[01]-[Application]",
 }
-
-
-def is_generic_template(title, module_key):
-    """判定标题是否为死模板或无意义通用模板"""
-    if not title or not isinstance(title, str):
-        return True
-    trimmed = title.strip()
-    if not trimmed:
-        return True
-    if "核心功能维护 & 记忆沉淀" in trimmed:
-        return True
-    if "通用开发" in trimmed:
-        return True
-    if trimmed in (f"[{module_key}专题]", f"[{module_key}]", module_key):
-        return True
-    return False
-
-
-def format_tag_from_key(key):
-    """将 module_key 格式化为标准方括号内的专题 Tag"""
-    if not key:
-        return "专题"
-    special = {
-        "session_control": "Session",
-        "plugin_spec": "插件专题",
-        "test_spec": "测试专题",
-        "hook": "钩子专题",
-        "subagent": "子代理专题",
-        "dashboard": "控制面板专题",
-        "main": "主会话",
-    }
-    if key in special:
-        return special[key]
-    return key[0].upper() + key[1:] if key else "专题"
-
-
-def normalize_h1_title(doc_title, module_key):
-    """清洗并规范化从记忆文档 H1 提取的标题"""
-    if not doc_title or not isinstance(doc_title, str):
-        return None
-    cleaned = re.sub(r"^专题受控记忆[:：]\s*", "", doc_title)
-    cleaned = re.sub(r"\[\s*(?:受控记忆(?:文档)?|MEMORY)\s*\]", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[#*`]", "", cleaned).strip()
-    if not cleaned or is_generic_template(cleaned, module_key):
-        return None
-
-    # 1. 具备 [专题名] 核心功能1 & 核心功能2
-    bracket_match = re.match(r"^\[([^\]]+)\]\s*(.*)$", cleaned)
-    if bracket_match:
-        topic_tag = bracket_match.group(1).strip()
-        rest = bracket_match.group(2).strip()
-        return f"[{topic_tag}] {rest}" if rest else f"[{topic_tag}]"
-
-    # 2. 开头包含 module_key
-    mod_match = re.match(rf"^{re.escape(module_key)}\s*[:：\s-]?\s*(.*)$", cleaned, flags=re.IGNORECASE)
-    if mod_match and mod_match.group(1).strip():
-        tag = format_tag_from_key(module_key)
-        return f"[{tag}] {mod_match.group(1).strip()}"
-
-    tag = format_tag_from_key(module_key)
-    return f"[{tag}] {cleaned}"
 
 
 def resolve_optimal_topic_title(doc, existing_modules=None, registry=None, target_vendor=None, ws_root_or_options=None):
     """终态标题四级解析优先级函数 (Title Resolution Precedence)
-    Priority 1 (跨分区继承): 优先检查同工程 sessions.json 中其他 vendor 分区对同一 module_key 已确立的高置信度成熟 title (非死模板)
-    Priority 2 (记忆文档 H1): 若无既有跨分区成熟命名，使用 doc.title (清洗 [受控记忆] 并规范化为 [专题名] 核心功能1 & 核心功能2)
-    Priority 3 (启发式语义推断): 若无标题，结合该模块职责/Tags/预置表推断标准格式 (如 [Blender] 模型创建编辑 & 场景检查)
-    Priority 4 (兜底模板): 最后降级为 [${moduleKey}专题] 核心功能维护 & 记忆沉淀
+    Priority 1 (跨分区继承): 优先检查同工程 sessions.json 中其他 vendor 分区对同一 module_key 已确立的高置信度成熟 title (已是干净 [NN]-[xxx] 直接继承，否则规范化并分配序号)
+    Priority 2 (记忆文档 H1): 若无既有跨分区成熟命名，使用 doc.title (清洗 [受控记忆] 等前缀并规范化为 [NN]-[xxx])
+    Priority 3 (启发式语义推断): 若无标题，结合该模块职责/Tags/预置表推断标准格式 [NN]-[xxx]
+    Priority 4 (兜底模板): 最后降级为 [NN]-[${moduleKey}]
     """
+    existing_modules = existing_modules or {}
+    options = ws_root_or_options if isinstance(ws_root_or_options, dict) else {"ws_root": ws_root_or_options}
     module_key = doc.get("module_key") if isinstance(doc, dict) else None
     if not module_key:
-        return "[业务专题] 核心功能维护 & 记忆沉淀"
+        return resolve_topic_fallback_title(None, existing_modules, options)
 
-    options = ws_root_or_options if isinstance(ws_root_or_options, dict) else {"ws_root": ws_root_or_options}
     ws_root = options.get("ws_root")
     if not ws_root:
         if isinstance(doc, dict) and doc.get("absolute_path"):
@@ -273,6 +228,40 @@ def resolve_optimal_topic_title(doc, existing_modules=None, registry=None, targe
             ws_root = parts[0] if parts else os.getcwd()
         else:
             ws_root = os.getcwd()
+
+    normalized_vendor = state_store.normalize_vendor(target_vendor)
+    if module_key == "main":
+        if normalized_vendor == "codex":
+            stored_title = (existing_modules.get("main") or {}).get("title") or ""
+            stored_project_name = stored_title[7:] if stored_title.startswith("[Main] ") else None
+            project_name = str(
+                options.get("project_name")
+                or options.get("projectName")
+                or stored_project_name
+                or os.path.basename(os.path.abspath(ws_root))
+            ).strip()
+            return f"[Main] {project_name}"
+        return "[00]-[主会话]"
+
+    explicit_raw = options.get("sequence")
+    has_explicit_seq = explicit_raw is not None and str(explicit_raw).strip() != ""
+    seq_opts = {
+        "existing_modules": existing_modules,
+        "sequence": explicit_raw,
+        "used_sequences": options.get("used_sequences"),
+    }
+
+    def finalize_candidate(candidate_title):
+        if not candidate_title or is_generic_template(candidate_title, module_key):
+            return None
+        return normalize_h1_title(candidate_title.strip(), module_key, seq_opts)
+
+    if not has_explicit_seq and isinstance(existing_modules, dict) and module_key in existing_modules:
+        stored = existing_modules[module_key]
+        if isinstance(stored, dict):
+            s_title = stored.get("title") or stored.get("suggested_topic_name")
+            if s_title and not is_generic_template(s_title, module_key) and is_standard_topic_title(s_title):
+                return finalize_candidate(s_title)
 
     # === Priority 1 (跨分区继承) ===
     sessions_data = options.get("sessions_data")
@@ -285,20 +274,26 @@ def resolve_optimal_topic_title(doc, existing_modules=None, registry=None, targe
                 pass
 
     if isinstance(sessions_data, dict) and isinstance(sessions_data.get("vendors"), dict):
-        for v, part in sessions_data["vendors"].items():
+        vendor_items = sorted(
+            sessions_data["vendors"].items(),
+            key=lambda kv: 1 if kv[0] == normalized_vendor else 0,
+        )
+        for _, part in vendor_items:
             if isinstance(part, dict) and isinstance(part.get("modules"), dict):
                 cand = part["modules"].get(module_key)
                 if isinstance(cand, dict):
                     c_title = cand.get("title") or cand.get("suggested_topic_name")
-                    if c_title and not is_generic_template(c_title, module_key):
-                        return c_title.strip()
+                    resolved = finalize_candidate(c_title)
+                    if resolved:
+                        return resolved
 
     if isinstance(existing_modules, dict) and module_key in existing_modules:
         stored = existing_modules[module_key]
         if isinstance(stored, dict):
             s_title = stored.get("title") or stored.get("suggested_topic_name")
-            if s_title and not is_generic_template(s_title, module_key):
-                return s_title.strip()
+            resolved = finalize_candidate(s_title)
+            if resolved:
+                return resolved
 
     # === Priority 2 (记忆文档 H1) ===
     h1_raw = doc.get("title") if isinstance(doc, dict) else None
@@ -314,21 +309,23 @@ def resolve_optimal_topic_title(doc, existing_modules=None, registry=None, targe
                 pass
 
     if h1_raw:
-        norm_h1 = normalize_h1_title(h1_raw, module_key)
+        norm_h1 = normalize_h1_title(h1_raw, module_key, seq_opts)
         if norm_h1 and not is_generic_template(norm_h1, module_key):
             return norm_h1
 
     # === Priority 3 (启发式语义推断) ===
-    if module_key in SEMANTIC_TOPIC_PRESETS:
-        return SEMANTIC_TOPIC_PRESETS[module_key]
+    if module_key in SEMANTIC_TAG_PRESETS:
+        seq = allocate_sequence(module_key, existing_modules, seq_opts)
+        return format_topic_title(seq, SEMANTIC_TAG_PRESETS[module_key])
     if isinstance(doc, dict) and isinstance(doc.get("tags"), list) and doc["tags"]:
         filtered_tags = [t for t in doc["tags"] if t and t.lower() != module_key.lower() and t != "topic"]
         if filtered_tags:
-            tag = format_tag_from_key(module_key)
-            return f"[{tag}] {' & '.join(filtered_tags[:2])}"
+            seq = allocate_sequence(module_key, existing_modules, seq_opts)
+            return format_topic_title(seq, format_tag_from_key(module_key))
 
     # === Priority 4 (兜底模板) ===
-    return f"[{module_key}专题] 核心功能维护 & 记忆沉淀"
+    seq = allocate_sequence(module_key, existing_modules, seq_opts)
+    return format_topic_title(seq, module_key)
 
 
 def resolve_module_assignments(suggestions, memory_docs=None, existing_modules=None, current_vendor="antigravity"):
@@ -362,7 +359,7 @@ def resolve_module_assignments(suggestions, memory_docs=None, existing_modules=N
                     "id_kind": mod_val.get("id_kind"),
                     "original_title": mod_val.get("title") or f"{mod_key}专题",
                     "suggested_module_key": mod_key,
-                    "suggested_topic_name": mod_val.get("title") or f"[{mod_key}专题] 核心功能维护 & 记忆沉淀",
+                    "suggested_topic_name": mod_val.get("title") or resolve_topic_fallback_title(mod_key, existing_modules),
                     "suggested_tags": mod_val.get("tags") or [mod_key, "topic"],
                     "suggested_memory_doc": mod_val.get("memory_doc") or f"docs/memory/{mod_key}.md",
                     "resumable": True,
@@ -416,9 +413,9 @@ def resolve_module_assignments(suggestions, memory_docs=None, existing_modules=N
                 "session_id": doc["bound_session_id"],
                 "vendor": "antigravity",
                 "id_kind": "conversationId",
-                "original_title": doc.get("title") or f"[{doc['module_key']}专题] 核心功能维护 & 记忆沉淀",
+                "original_title": doc.get("title") or resolve_topic_fallback_title(doc["module_key"], existing_modules),
                 "suggested_module_key": doc["module_key"],
-                "suggested_topic_name": doc.get("title") or f"[{doc['module_key']}专题] 核心功能维护 & 记忆沉淀",
+                "suggested_topic_name": doc.get("title") or resolve_topic_fallback_title(doc["module_key"], existing_modules),
                 "suggested_tags": [doc["module_key"], "topic"],
                 "suggested_memory_doc": doc["relative_path"],
                 "resumable": True,
@@ -461,8 +458,9 @@ def scaffold_memory_doc(ws_root, relative_path, topic_name):
     if os.path.exists(abs_path):
         return False
     os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+    heading = f"# {topic_name} 受控记忆" if str(topic_name or "").startswith("[") else f"# [{topic_name}] 受控记忆"
     template = "\n".join([
-        f"# [{topic_name}] 受控记忆",
+        heading,
         "",
         "## 架构已知事实",
         "",
@@ -514,7 +512,7 @@ def survey_existing_sessions(ws_root, options=None):
         unique_map[caller_identity] = {
             "session_id": caller_session_id,
             "vendor": current_vendor,
-            "title": "[主会话] 任务编排 & 治理中枢",
+            "title": "[00]-[主会话]",
             "is_main": True,
             "created_at": now_iso,
             "last_active_at": now_iso
@@ -536,7 +534,7 @@ def survey_existing_sessions(ws_root, options=None):
             unique_map[chosen_main_identity] = {
                 "session_id": explicit_main_session_id,
                 "vendor": target_vendor,
-                "title": "[主会话] 任务编排 & 治理中枢",
+                "title": "[00]-[主会话]",
                 "is_main": True,
                 "created_at": now_iso,
                 "last_active_at": now_iso,
@@ -552,7 +550,7 @@ def survey_existing_sessions(ws_root, options=None):
             unique_map[chosen_main_identity] = {
                 "session_id": caller_session_id,
                 "vendor": target_vendor,
-                "title": "[主会话] 任务编排 & 治理中枢",
+                "title": "[00]-[主会话]",
                 "is_main": True,
                 "created_at": now_iso,
                 "last_active_at": now_iso,
@@ -592,7 +590,7 @@ def survey_existing_sessions(ws_root, options=None):
         if is_main_candidate:
             inferred = {
                 "module_key": "main",
-                "topic_name": s.get("title") if (s.get("title") and "[主会话]" in s.get("title")) else "[主会话] 任务编排 & 治理中枢",
+                "topic_name": "[00]-[主会话]",
                 "tags": ["main", "orchestrator"],
                 "memory_doc": "docs/MEMORY.md"
             }
@@ -601,7 +599,7 @@ def survey_existing_sessions(ws_root, options=None):
             if inferred.get("module_key") == "main":
                 short_id = str(s_id or "")[:8]
                 inferred["module_key"] = f"topic_{short_id}"
-                inferred["topic_name"] = f"[业务专题] {s.get('title') or '通用开发'}"
+                inferred["topic_name"] = normalize_h1_title(s.get("title"), inferred["module_key"]) or format_topic_title(1, inferred["module_key"])
                 inferred["tags"] = [inferred["module_key"], "topic"]
                 inferred["memory_doc"] = f"docs/memory/{inferred['module_key']}.md"
 
@@ -651,7 +649,13 @@ def survey_existing_sessions(ws_root, options=None):
         for suggestion in suggestions:
             if suggestion.get("suggested_module_key") == "main":
                 suggestion["suggested_topic_name"] = main_title
+    elif "main" in assignments:
+        assignments["main"]["suggested_topic_name"] = "[00]-[主会话]"
+        for suggestion in suggestions:
+            if suggestion.get("suggested_module_key") == "main":
+                suggestion["suggested_topic_name"] = "[00]-[主会话]"
 
+    used_sequences = collect_used_sequences(existing_modules)
     memory_alignment = []
     for doc in memory_docs:
         matched = assignments.get(doc["module_key"])
@@ -660,12 +664,21 @@ def survey_existing_sessions(ws_root, options=None):
                   or (stored.get("lifecycle_status") if isinstance(stored, dict) else None)
                   or (state_store.SESSION_STATUS["DISCOVERED"] if matched and matched.get("resumable") else state_store.SESSION_STATUS["PENDING_CREATION"]))
         stored_needs_creation = isinstance(stored, dict) and not is_reusable_session(current_vendor, stored)
-        optimal_title = resolve_optimal_topic_title(doc, existing_modules, None, current_vendor, ws_root)
-        matched_topic_name = (
-            matched["suggested_topic_name"]
-            if matched and matched.get("suggested_topic_name") and not is_generic_template(matched["suggested_topic_name"], doc["module_key"])
-            else optimal_title
+        optimal_title = resolve_optimal_topic_title(doc, existing_modules, None, current_vendor, {
+            "ws_root": ws_root,
+            "used_sequences": used_sequences,
+            "sequence": options.get("sequence"),
+            "project_name": options.get("project_name") or options.get("projectName"),
+        })
+        has_sticky_standard = bool(
+            isinstance(stored, dict)
+            and stored.get("title")
+            and not is_generic_template(stored["title"], doc["module_key"])
+            and is_standard_topic_title(stored["title"])
         )
+        matched_topic_name = stored["title"].strip() if has_sticky_standard else optimal_title
+        if matched and doc["module_key"] != "main":
+            matched["suggested_topic_name"] = matched_topic_name
         memory_alignment.append({
             "module_key": doc["module_key"],
             "memory_doc": doc["relative_path"],
@@ -676,7 +689,7 @@ def survey_existing_sessions(ws_root, options=None):
             "status": state_store.SESSION_STATUS["PENDING_CREATION"] if stored_needs_creation else status
         })
 
-    return suggestions, memory_docs, memory_alignment, chosen_main_id, caller_session_id, assignments, current_vendor, existing_modules
+    return suggestions, memory_docs, memory_alignment, chosen_main_id, caller_session_id, assignments, current_vendor, existing_modules, used_sequences
 
 
 def init_task_loop(options=None):
@@ -700,7 +713,7 @@ def init_task_loop(options=None):
     policy_path = os.path.join(task_loop_dir, "policy.json")
     vendor_specific_file = os.path.join(task_loop_dir, f"sessions.{target_vendor}.json")
 
-    suggestions, memory_docs, memory_alignment, chosen_main_id, caller_session_id, assignments, current_vendor, existing_modules = survey_existing_sessions(ws_root, options)
+    suggestions, memory_docs, memory_alignment, chosen_main_id, caller_session_id, assignments, current_vendor, existing_modules, used_sequences = survey_existing_sessions(ws_root, options)
 
     result = {
         "workspace_root": normalize_path(ws_root),
@@ -757,9 +770,14 @@ def init_task_loop(options=None):
                         and (not stored or is_reusable_session(target_vendor, stored)))
             if not reusable:
                 title = align["matched_topic_name"]
-                if not title or is_generic_template(title, align["module_key"]):
+                if not title or is_generic_template(title, align["module_key"]) or (align["module_key"] != "main" and not is_standard_topic_title(title)):
                     doc_cand = next((d for d in memory_docs if d.get("module_key") == align["module_key"]), {"module_key": align["module_key"]})
-                    title = resolve_optimal_topic_title(doc_cand, existing_modules, None, target_vendor, ws_root)
+                    title = resolve_optimal_topic_title(doc_cand, existing_modules, None, target_vendor, {
+                        "ws_root": ws_root,
+                        "used_sequences": used_sequences,
+                        "sequence": options.get("sequence"),
+                        "project_name": options.get("project_name") or options.get("projectName"),
+                    })
                 prompt = f"[{align['module_key']}专题初始化] 你是 task-loop 项目的【{align['module_key']}专题负责人】。当前会话刚建立，处于【只读就绪态】。未接收到主会话派发的具体任务前，严禁擅自修改业务代码。请向主会话请示并等待派单。"
                 existing_model = configured_model((existing_modules or {}).get(align["module_key"])) if target_vendor == "codex" else None
                 
@@ -820,6 +838,10 @@ def init_task_loop(options=None):
                     result["creation_failures"].append({"module_key": align["module_key"], "vendor": target_vendor, "title": title, "reason": creation.get("reason") if creation else "creation adapter returned no result"})
         # 新建会话后重算分配, 保证与落盘同源
         assignments = resolve_module_assignments(suggestions, memory_docs, existing_modules, target_vendor)
+        for _k, _v in assignments.items():
+            _aligned = next((a for a in memory_alignment if a.get("module_key") == _k), None)
+            if _aligned and _aligned.get("matched_topic_name") and _k != "main":
+                _v["suggested_topic_name"] = _aligned["matched_topic_name"]
 
     # 仅持久化通过批准门禁的模块; 其余会话仅入清单不占绑定
     main_thread_id = next((s["session_id"] for s in suggestions if s.get("session_id") == chosen_main_id and s.get("vendor") == target_vendor), None)
@@ -843,8 +865,16 @@ def init_task_loop(options=None):
             for _k, _mod in _existing_part["modules"].items():
                 _mod_vendor = state_store.normalize_vendor(_mod.get("vendor")) if isinstance(_mod, dict) else None
                 if isinstance(_mod, dict) and (_mod_vendor or target_vendor) == target_vendor and is_reusable_session(target_vendor, _mod) and _k not in target_modules:
+                    _assigned_title = (assignments.get(_k) or {}).get("suggested_topic_name")
+                    _final_title = _mod.get("title")
+                    if _k == "main" and target_vendor != "codex":
+                        _final_title = "[00]-[主会话]"
+                    elif _k != "main" and (not _final_title or is_generic_template(_final_title, _k) or not is_standard_topic_title(_final_title)):
+                        _final_title = _assigned_title or normalize_h1_title(_final_title, _k, {"existing_modules": target_modules, "used_sequences": used_sequences}) or resolve_topic_fallback_title(_k, target_modules, {"used_sequences": used_sequences})
                     target_modules[_k] = {
                         **_mod,
+                        "title": _final_title,
+                        "summary": f"专题模块: {_final_title}" if _final_title else _mod.get("summary"),
                         "vendor": target_vendor,
                         "physical_session": True,
                         "lifecycle_status": _mod.get("lifecycle_status") or state_store.SESSION_STATUS["BOUND"],
@@ -854,9 +884,10 @@ def init_task_loop(options=None):
         pass
     for key, item in assignments.items():
         if key in approved_keys and item.get("vendor") == target_vendor and is_reusable_session(target_vendor, item) and key not in target_modules:
+            normalized_title = "[00]-[主会话]" if (key == "main" and target_vendor != "codex") else item["suggested_topic_name"]
             target_modules[key] = {
                 "session_id": item["session_id"],
-                "title": item["suggested_topic_name"],
+                "title": normalized_title,
                 "tags": item["suggested_tags"],
                 "memory_doc": item["suggested_memory_doc"],
                 "vendor": item["vendor"],
@@ -866,7 +897,7 @@ def init_task_loop(options=None):
                 "lifecycle_status": state_store.SESSION_STATUS["BOUND"],
                 "is_main": key == "main" or item["session_id"] == main_thread_id,
                 "dispatch_hint": item["dispatch_hint"],
-                "summary": f"专题模块: {item['suggested_topic_name']}"
+                "summary": f"专题模块: {normalized_title}"
             }
 
     # Codex-only defaults are initialized once; existing per-session choices remain sticky.
@@ -1037,8 +1068,14 @@ def init_task_loop(options=None):
     if main_thread_id:
         result["scaffolded_memory_docs"] = []
         main_doc = "docs/MEMORY.md"
-        if manages_own_memory and scaffold_memory_doc(ws_root, main_doc, "[主会话] 任务编排 & 治理中枢"):
+        main_heading_title = result.get("main_title") or "[Main]" if target_vendor == "codex" else "[00]-[主会话]"
+        if manages_own_memory and scaffold_memory_doc(ws_root, main_doc, main_heading_title):
             result["scaffolded_memory_docs"].append(main_doc)
+
+    if target_vendor == "antigravity":
+        for mod in target_modules.values():
+            if isinstance(mod, dict) and mod.get("session_id") and mod.get("title"):
+                sync_conversation_title(mod["session_id"], mod["title"], {**options, "vendor": target_vendor})
 
     # 会话工具优先指引 (核心思想: 基于会话 SDK 的长期会话编排)
     result["session_tools"] = {
@@ -1100,6 +1137,7 @@ def main():
         "module_allowlist": parse_list("--modules"),
         "module_exclude": parse_list("--exclude"),
         "project_name": args[args.index("--project-name") + 1] if "--project-name" in args and args.index("--project-name") + 1 < len(args) else None,
+        "sync_titles": "--sync-titles" in args,
     })
 
     print("================================================================================")

@@ -54,6 +54,27 @@ def is_project_external_path(norm_target, norm_ws_root):
     return is_outside_workspace_exempt(norm_target)
 
 
+def read_env_value(env, key):
+    if isinstance(env, dict) and key in env:
+        return env[key]
+    return os.environ.get(key)
+
+
+def parse_env_allowlist(env=None):
+    raw = read_env_value(env, "TASK_LOOP_ALLOWLIST")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return parsed if len(parsed) > 0 else None
+    except Exception:
+        parts = [s.strip() for s in raw.split(",") if s.strip()]
+        if parts:
+            return parts
+    return None
+
+
 def is_task_loop_initialized(ws_root):
     # 工作区接入 task-loop 的唯一标记: .agents/task-loop 目录。
     if not ws_root:
@@ -61,14 +82,13 @@ def is_task_loop_initialized(ws_root):
     return os.path.isdir(os.path.join(ws_root, ".agents", "task-loop"))
 
 
-def has_governance_basis(ws_root):
+def has_governance_basis(ws_root, env=None):
     # 门禁的治理依据: 工作区已接入 task-loop, 或存在显式派发的白名单(环境变量)。
     # 两者都没有时该工作区与 task-loop 无关, fail-closed 不适用 —— 否则门禁会越过影响边界,
     # 在无关项目中拒绝一切写入(含宿主自身的记忆与状态目录)。
     if is_task_loop_initialized(ws_root):
         return True
-    dispatched = os.environ.get("TASK_LOOP_ALLOWLIST")
-    return isinstance(dispatched, str) and dispatched.strip() != ""
+    return bool(parse_env_allowlist(env))
 
 if sys.platform == "win32":
     try:
@@ -256,57 +276,81 @@ def extract_target_file(tool_name, args):
     return targets[0] if targets else None
 
 
-def find_allowlist_for_session(ws_root, conversation_id):
+def find_allowlist_for_session(ws_root, conversation_id, env=None):
     # 1. 环境变量
-    env_allowlist = os.environ.get("TASK_LOOP_ALLOWLIST")
+    env_allowlist = parse_env_allowlist(env)
     if env_allowlist:
+        return env_allowlist
+
+    if not conversation_id or not ws_root:
+        return None
+
+    closed_task_ids = set()
+    terminal_statuses = {"done", "completed", "cancelled", "canceled", "closed", "archived"}
+    active_statuses = {"in_progress", "dispatched", "pending", "working", "revising"}
+
+    # 2. wsRoot/.agents/task-loop/todo.json
+    todo_path = os.path.join(ws_root, ".agents", "task-loop", "todo.json")
+    if os.path.exists(todo_path):
         try:
-            parsed = json.loads(env_allowlist)
-            if isinstance(parsed, list) and len(parsed) > 0:
-                return parsed
-        except Exception:
-            parts = [s.strip() for s in env_allowlist.split(",") if s.strip()]
-            if parts:
-                return parts
-
-    # 2. todo.json
-    todo_candidates = [
-        os.path.join(ws_root, ".agents", "task-loop", "todo.json"),
-        os.path.join(os.getcwd(), ".agents", "task-loop", "todo.json")
-    ]
-    for c in todo_candidates:
-        if os.path.exists(c):
-            try:
-                with open(c, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                items = data.get("items", [])
+            with open(todo_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            items = data.get("items", [])
+            if isinstance(items, list):
                 for item in items:
-                    if (not conversation_id or item.get("assignee_thread_id") == conversation_id) and item.get("status") in ["in_progress", "dispatched", "pending"]:
-                        allowlist = item.get("allowlist")
-                        if allowlist and isinstance(allowlist, list) and len(allowlist) > 0:
-                            return allowlist
-            except Exception:
-                pass
+                    if not isinstance(item, dict):
+                        continue
+                    st = str(item.get("status") if "status" in item else (item.get("state") or "")).lower()
+                    if item.get("id") and st in terminal_statuses:
+                        closed_task_ids.add(item["id"])
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("assignee_thread_id") != conversation_id:
+                        continue
+                    st = str(item.get("status") if "status" in item else (item.get("state") or "")).lower()
+                    if st not in active_statuses:
+                        continue
+                    allowlist = item.get("allowlist")
+                    if not (isinstance(allowlist, list) and len(allowlist) > 0):
+                        goal = item.get("agent_goal")
+                        if isinstance(goal, dict):
+                            allowlist = goal.get("allowlist")
+                    if isinstance(allowlist, list) and len(allowlist) > 0:
+                        return allowlist
+        except Exception:
+            pass
 
-    # 3. dispatch packets
-    dispatch_dirs = [
-        os.path.join(ws_root, ".agents", "task-loop", "dispatch"),
-        os.path.join(os.getcwd(), ".agents", "task-loop", "dispatch")
-    ]
-    for d in dispatch_dirs:
-        if os.path.exists(d):
-            try:
-                for f in os.listdir(d):
-                    if f.endswith(".json"):
-                        p = os.path.join(d, f)
-                        with open(p, "r", encoding="utf-8") as pf:
-                            pkt = json.load(pf)
-                        if not conversation_id or pkt.get("target_thread_id") == conversation_id:
-                            allowlist = pkt.get("allowlist")
-                            if allowlist and isinstance(allowlist, list) and len(allowlist) > 0:
-                                return allowlist
-            except Exception:
-                pass
+    # 3. wsRoot/.agents/task-loop/dispatch/*.json
+    dispatch_dir = os.path.join(ws_root, ".agents", "task-loop", "dispatch")
+    if os.path.isdir(dispatch_dir):
+        try:
+            packets = []
+            for f in sorted(os.listdir(dispatch_dir)):
+                if not f.endswith(".json"):
+                    continue
+                p = os.path.join(dispatch_dir, f)
+                try:
+                    with open(p, "r", encoding="utf-8") as pf:
+                        pkt = json.load(pf)
+                    if isinstance(pkt, dict):
+                        packets.append((f, pkt))
+                except Exception:
+                    pass
+            packets.sort(key=lambda pair: (str(pair[1].get("created_at") or ""), pair[0]), reverse=True)
+            for _, pkt in packets:
+                if pkt.get("target_thread_id") != conversation_id:
+                    continue
+                pkt_status = str(pkt.get("status") if "status" in pkt else (pkt.get("state") or "")).lower()
+                if pkt_status in terminal_statuses:
+                    continue
+                if pkt.get("task_id") and pkt["task_id"] in closed_task_ids and pkt_status not in active_statuses:
+                    continue
+                allowlist = pkt.get("allowlist")
+                if isinstance(allowlist, list) and len(allowlist) > 0:
+                    return allowlist
+        except Exception:
+            pass
     return None
 
 
@@ -409,9 +453,9 @@ def is_governance_or_state_file(norm_target, norm_ws_root):
         os.path.join(abs_ws_root, "templates"),
         os.path.join(abs_ws_root, "references"),
         os.path.join(abs_ws_root, "config"),
-        tempfile.gettempdir(),
-        *HOST_AGENT_STATE_ROOTS
     ]
+    if not norm_ws_root or not is_path_inside(norm_target, norm_ws_root):
+        allowed_prefixes.extend([tempfile.gettempdir(), *HOST_AGENT_STATE_ROOTS])
     for p in allowed_prefixes:
         if is_path_inside(norm_target, p):
             return True
@@ -447,22 +491,35 @@ def check_is_main_session(session_data, conversation_id, vendor):
         any(isinstance(s, dict) and s.get("session_id") == conversation_id and s.get("is_main") for s in vendor_data.get("sessions", []))))
 
 
-def detect_vendor(conversation_id, explicit_vendor=None):
+def detect_vendor(conversation_id, explicit_vendor=None, env=None):
     if explicit_vendor:
         return normalize_vendor(explicit_vendor)
-    if os.environ.get("CODEX_THREAD_ID") and (not conversation_id or os.environ.get("CODEX_THREAD_ID") == conversation_id):
+    codex_thread = read_env_value(env, "CODEX_THREAD_ID")
+    if codex_thread and (not conversation_id or codex_thread == conversation_id):
         return "codex"
-    if os.environ.get("CODEX_SESSION_ID") and (not conversation_id or os.environ.get("CODEX_SESSION_ID") == conversation_id):
+    codex_sess = read_env_value(env, "CODEX_SESSION_ID")
+    if codex_sess and (not conversation_id or codex_sess == conversation_id):
         return "codex"
-    if os.environ.get("ZCODE_SESSION_ID") and (not conversation_id or os.environ.get("ZCODE_SESSION_ID") == conversation_id):
+    zcode_sess = read_env_value(env, "ZCODE_SESSION_ID")
+    if zcode_sess and (not conversation_id or zcode_sess == conversation_id):
         return "zcode"
-    if conversation_id and os.environ.get("ANTIGRAVITY_CONVERSATION_ID") == conversation_id:
+    agy_conv = read_env_value(env, "ANTIGRAVITY_CONVERSATION_ID")
+    if conversation_id and agy_conv == conversation_id:
         return "antigravity"
     if isinstance(conversation_id, str) and re.fullmatch(r"[0-9a-f-]{36}", conversation_id, re.IGNORECASE):
         return None
     if isinstance(conversation_id, str) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", conversation_id, re.IGNORECASE):
         return "antigravity"
     return None
+
+
+def find_registered_vendors(session_data, conversation_id):
+    if not isinstance(session_data, dict) or not conversation_id:
+        return []
+    vendors = session_data.get("vendors")
+    if isinstance(vendors, dict):
+        return [v for v in vendors.keys() if is_registered_for_vendor(session_data, conversation_id, v)]
+    return ["antigravity"] if is_registered_for_vendor(session_data, conversation_id, "antigravity") else []
 
 
 def is_registered_for_vendor(session_data, conversation_id, vendor):
@@ -595,8 +652,9 @@ def process_payload(payload, env=None, argv=None):
         ws_root = resolve_workspace(payload, env)
         conversation_id = extract_session_id(payload, env)
         norm_ws_root = normalize_path(ws_root)
+        is_strict_gate = str(read_env_value(env, "TASK_LOOP_STRICT_GATE") or "").strip() == "1"
 
-        if not has_governance_basis(ws_root):
+        if not has_governance_basis(ws_root, env):
             return {} if is_zcode_protocol else {"decision": "allow"}
 
         governed_targets = []
@@ -607,36 +665,78 @@ def process_payload(payload, env=None, argv=None):
         if not governed_targets:
             return {} if is_zcode_protocol else {"decision": "allow"}
 
-        vendor = detect_vendor(conversation_id, declared_vendor)
+        vendor = detect_vendor(conversation_id, declared_vendor, env)
         registry_hint = vendor or ("antigravity" if (not is_zcode_protocol and isinstance(payload.get("workspacePaths"), list)) else None)
         session_data = find_sessions_registry(ws_root, registry_hint)
         if not payload.get("vendor") and not vendor and conversation_id and is_registered_for_vendor(session_data, conversation_id, "antigravity"):
             vendor = "antigravity"
-        if vendor == "codex":
+
+        registered_vendors = find_registered_vendors(session_data, conversation_id)
+        if (
+            not payload.get("vendor")
+            and not declared_vendor
+            and not vendor
+            and not is_zcode_protocol
+            and (
+                payload.get("hookEventName") == "PreToolUse"
+                or (payload.get("toolCall") and isinstance(payload.get("workspacePaths"), list))
+            )
+        ):
+            vendor = "codex" if "codex" in registered_vendors else "antigravity"
+
+        # 跨厂商安全检测 (始终启用，不受默认放行影响)
+        if vendor == "codex" or (not vendor and "codex" in registered_vendors):
             reason = "[task-loop PreToolUse DENY] Codex automatic file interception is unsupported; use Skills, Provider, and pre-dispatch allowlist validation."
             return format_deny(reason, is_zcode_protocol)
-        if not vendor or vendor not in ["antigravity", "zcode", "claude"]:
-            reason = f"[task-loop PreToolUse DENY] Unknown or missing vendor '{payload.get('vendor') or 'unknown'}' cannot write files."
+        has_explicit_vendor = bool(declared_vendor or payload.get("vendor"))
+        if (has_explicit_vendor or is_strict_gate) and (not vendor or vendor not in ["antigravity", "zcode", "claude"]):
+            reason = f"[task-loop PreToolUse DENY] Unknown or missing vendor '{payload.get('vendor') or declared_vendor or 'unknown'}' cannot write files."
             return format_deny(reason, is_zcode_protocol)
-        if not conversation_id:
-            reason = f"[task-loop PreToolUse DENY] Vendor '{vendor}' file writes require a registered session."
+        if conversation_id and registered_vendors and vendor and vendor not in registered_vendors:
+            reason = f"[task-loop PreToolUse DENY] Session '{conversation_id}' is missing, unregistered, or mismatched for vendor '{vendor}'."
             return format_deny(reason, is_zcode_protocol)
-        if conversation_id and (not vendor or not is_registered_for_vendor(session_data, conversation_id, vendor)):
-            reason = f"[task-loop PreToolUse DENY] Session '{conversation_id}' is missing, unregistered, or mismatched for vendor '{vendor or 'unknown'}'."
+        if conversation_id and is_zcode_protocol and not vendor and registered_vendors and "zcode" not in registered_vendors and "claude" not in registered_vendors:
+            reason = f"[task-loop PreToolUse DENY] Session '{conversation_id}' is missing, unregistered, or mismatched for vendor 'zcode'."
             return format_deny(reason, is_zcode_protocol)
-        is_main_session = check_is_main_session(session_data, conversation_id, vendor)
 
-        if is_main_session:
-            for target_file, norm_target in governed_targets:
-                if not is_governance_or_state_file(norm_target, norm_ws_root):
-                    reason = f"[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 ({target_file})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。"
+        # 显式严格模式 (TASK_LOOP_STRICT_GATE=1): 恢复全量注册会话校验与主会话只读红线
+        if is_strict_gate:
+            if not conversation_id:
+                reason = f"[task-loop PreToolUse DENY] Vendor '{vendor}' file writes require a registered session."
+                return format_deny(reason, is_zcode_protocol)
+            if not is_registered_for_vendor(session_data, conversation_id, vendor):
+                reason = f"[task-loop PreToolUse DENY] Session '{conversation_id}' is missing, unregistered, or mismatched for vendor '{vendor or 'unknown'}'."
+                return format_deny(reason, is_zcode_protocol)
+            is_main_session = check_is_main_session(session_data, conversation_id, vendor)
+            if is_main_session:
+                for target_file, norm_target in governed_targets:
+                    if not is_governance_or_state_file(norm_target, norm_ws_root):
+                        reason = f"[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 ({target_file})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。"
+                        return format_deny(reason, is_zcode_protocol)
+                return {} if is_zcode_protocol else {"decision": "allow"}
+
+            strict_allowlist = find_allowlist_for_session(ws_root, conversation_id, env)
+            if not strict_allowlist:
+                reason = "[task-loop PreToolUse DENY] File writes require a non-empty dispatched allowlist."
+                return format_deny(reason, is_zcode_protocol)
+            for target_file, _ in governed_targets:
+                if not is_path_allowed(target_file, strict_allowlist, ws_root):
+                    main_thread_id = extract_main_thread_id(session_data, vendor) or "<main_thread_id>"
+                    req_json = json.dumps({
+                        "type": "ALLOWLIST_EXPANSION_REQUEST",
+                        "target_files": [target_file],
+                        "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"
+                    }, indent=2, ensure_ascii=False)
+                    reason = f"[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '{target_file}' 不在当前任务白名单 (Allowlist: [{', '.join(strict_allowlist)}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('{main_thread_id}', '{req_json}')"
                     return format_deny(reason, is_zcode_protocol)
             return {} if is_zcode_protocol else {"decision": "allow"}
 
-        allowlist = find_allowlist_for_session(ws_root, conversation_id)
+        # 默认活跃任务绑定门禁 (Active Task-Scoped Gate):
+        # 仅当当前会话显式认领活跃任务白名单 (TASK_LOOP_ALLOWLIST 或 todo.json/dispatch/*.json 命中该 conversation_id) 时拦截越界；
+        # Main 会话直改、无活跃受限任务的会话、以及未注册的 /swarm / /run-workflow / invoke_subagent 工作会话默认放行。
+        allowlist = find_allowlist_for_session(ws_root, conversation_id, env)
         if not allowlist:
-            reason = "[task-loop PreToolUse DENY] File writes require a non-empty dispatched allowlist."
-            return format_deny(reason, is_zcode_protocol)
+            return {} if is_zcode_protocol else {"decision": "allow"}
 
         for target_file, _ in governed_targets:
             if not is_path_allowed(target_file, allowlist, ws_root):

@@ -165,12 +165,17 @@ class TestHooksPipeline(unittest.TestCase):
         )
         stdout, _ = proc.communicate(input=mock_main)
         res = json.loads(stdout)
+        msg_main = res["injectSteps"][0]["ephemeralMessage"]
         self.assertTrue(len(res.get("injectSteps", [])) > 0)
-        self.assertIn("主会话", res["injectSteps"][0]["ephemeralMessage"])
-        self.assertNotIn("专题强制收尾与反向汇报契约", res["injectSteps"][0]["ephemeralMessage"])
-        self.assertIn("Raw User Natural Language - Scoped", res["injectSteps"][0]["ephemeralMessage"])
-        self.assertIn("Multimodal Visual Assets", res["injectSteps"][0]["ephemeralMessage"])
-        self.assertIn("Context Reset & Preceding Job Cutoff", res["injectSteps"][0]["ephemeralMessage"])
+        self.assertIn("身份: 主会话 (Main Thread)", msg_main)
+        self.assertIn("session-memory-workflow", msg_main)
+        self.assertIn("/run-workflow", msg_main)
+        self.assertIn("/swarm", msg_main)
+        self.assertNotIn("Turn #", msg_main)
+        self.assertNotIn("专题集群态势:", msg_main)
+        self.assertNotIn("专题协作收尾与回传建议", msg_main)
+        self.assertNotIn("严禁主会话自身直接编辑模块业务代码", msg_main)
+        self.assertLessEqual(len(msg_main), 350)
 
         # 2. Test ZCode hook ignores AGY UUID sessions
         # 本用例验证「宿主厂商未声明」分支，故必须显式剥离宿主环境变量：在 Claude Code 等宿主内运行时
@@ -247,39 +252,45 @@ class TestHooksPipeline(unittest.TestCase):
         )
         stdout3, _ = proc3.communicate(input=mock_topic)
         res3 = json.loads(stdout3)
+        msg_topic = res3["injectSteps"][0]["ephemeralMessage"]
         self.assertTrue(len(res3.get("injectSteps", [])) > 0)
-        self.assertIn("专题强制收尾与反向汇报契约", res3["injectSteps"][0]["ephemeralMessage"])
-        self.assertIn("send_message(recipient=", res3["injectSteps"][0]["ephemeralMessage"])
+        self.assertIn("身份: 专题会话 (Topic Session)", msg_topic)
+        self.assertIn("无阻塞派单时可直接协助本领域", msg_topic)
+        self.assertIn("send_message(recipient=", msg_topic)
+        self.assertNotIn("Turn #", msg_topic)
+        self.assertLessEqual(len(msg_topic), 350)
 
     def test_enforce_allowlist_allowed(self):
         os.environ["TASK_LOOP_ALLOWLIST"] = "SKILL.md"
-        mock_input = json.dumps({
-            "vendor": "antigravity", "conversationId": MOCK_TOPIC_ID,
-            "toolCall": {
-                "name": "replace_file_content",
-                "args": {
-                    "TargetFile": "SKILL.md"
-                }
-            },
-            "workspacePaths": [self.sandbox_dir]
-        })
-        proc = subprocess.Popen(
-            [sys.executable, self.allowlist_script],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8"
-        )
-        stdout, _ = proc.communicate(input=mock_input)
-        res = json.loads(stdout)
-        self.assertEqual(res.get("decision"), "allow")
+        try:
+            mock_input = json.dumps({
+                "vendor": "antigravity", "conversationId": MOCK_TOPIC_ID,
+                "toolCall": {
+                    "name": "replace_file_content",
+                    "args": {
+                        "TargetFile": "SKILL.md"
+                    }
+                },
+                "workspacePaths": [self.sandbox_dir]
+            })
+            proc = subprocess.Popen(
+                [sys.executable, self.allowlist_script],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8"
+            )
+            stdout, _ = proc.communicate(input=mock_input)
+            res = json.loads(stdout)
+            self.assertEqual(res.get("decision"), "allow")
+        finally:
+            os.environ.pop("TASK_LOOP_ALLOWLIST", None)
 
         for vendor_case in [
             {"vendor": "codex", "conversationId": MOCK_CODEX_ID},
             {"vendor": "unknown-vendor", "conversationId": MOCK_TOPIC_ID},
             {"vendor": "zcode", "conversationId": MOCK_TOPIC_ID},
-            {"vendor": "antigravity", "conversationId": "99999999-8888-7777-6666-555555555555"}
         ]:
             denied_proc = subprocess.Popen(
                 [sys.executable, self.allowlist_script], stdin=subprocess.PIPE,
@@ -293,6 +304,27 @@ class TestHooksPipeline(unittest.TestCase):
             denied = json.loads(denied_stdout)
             self.assertEqual(denied.get("decision"), "deny")
 
+        unreg_payload = json.dumps({
+            "vendor": "antigravity",
+            "conversationId": "99999999-8888-7777-6666-555555555555",
+            "toolCall": {"name": "replace_file_content", "args": {"TargetFile": "SKILL.md"}},
+            "workspacePaths": [self.sandbox_dir]
+        })
+        unreg_default = subprocess.Popen(
+            [sys.executable, self.allowlist_script], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8"
+        )
+        unreg_out, _ = unreg_default.communicate(input=unreg_payload)
+        self.assertEqual(json.loads(unreg_out).get("decision"), "allow")
+
+        strict_env = dict(os.environ, TASK_LOOP_STRICT_GATE="1")
+        unreg_strict = subprocess.Popen(
+            [sys.executable, self.allowlist_script], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=strict_env
+        )
+        unreg_strict_out, _ = unreg_strict.communicate(input=unreg_payload)
+        self.assertEqual(json.loads(unreg_strict_out).get("decision"), "deny")
+
     def test_enforce_allowlist_denied(self):
         mock_input = json.dumps({
             "vendor": "antigravity", "conversationId": MOCK_MAIN_ID,
@@ -304,13 +336,26 @@ class TestHooksPipeline(unittest.TestCase):
             },
             "workspacePaths": [self.sandbox_dir]
         })
-        proc = subprocess.Popen(
+        proc_default = subprocess.Popen(
             [sys.executable, self.allowlist_script],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8"
+        )
+        stdout_default, _ = proc_default.communicate(input=mock_input)
+        self.assertEqual(json.loads(stdout_default).get("decision"), "allow")
+
+        strict_env = dict(os.environ, TASK_LOOP_STRICT_GATE="1")
+        proc = subprocess.Popen(
+            [sys.executable, self.allowlist_script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=strict_env
         )
         stdout, _ = proc.communicate(input=mock_input)
         res = json.loads(stdout)
@@ -432,12 +477,28 @@ class TestHooksPipeline(unittest.TestCase):
         finally:
             shutil.rmtree(bare_ws, ignore_errors=True)
 
-        # 4. 已接入工作区内的未注册会话仍是 fail-closed
+        # 4. 已接入工作区内的未注册会话默认放行 (/swarm / /run-workflow / invoke_subagent)，严格模式 TASK_LOOP_STRICT_GATE=1 下 fail-closed
         self.assertEqual(
             run_gate(self.sandbox_dir, "99999999-8888-7777-6666-555555555555",
                      os.path.join(self.sandbox_dir, "src", "a.js")),
+            "allow",
+            "unregistered sessions without active allowlist should be allowed in default mode"
+        )
+        strict_proc = subprocess.Popen(
+            [sys.executable, self.allowlist_script], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+            env=dict(os.environ, TASK_LOOP_STRICT_GATE="1")
+        )
+        strict_out, _ = strict_proc.communicate(input=json.dumps({
+            "vendor": "antigravity",
+            "conversationId": "99999999-8888-7777-6666-555555555555",
+            "toolCall": {"name": "write_to_file", "args": {"TargetFile": os.path.join(self.sandbox_dir, "src", "a.js")}},
+            "workspacePaths": [self.sandbox_dir]
+        }))
+        self.assertEqual(
+            json.loads(strict_out).get("decision"),
             "deny",
-            "fail-closed for unregistered sessions inside an initialized workspace must be preserved"
+            "fail-closed for unregistered sessions inside an initialized workspace must be preserved when TASK_LOOP_STRICT_GATE=1"
         )
 
         # 5. 未接入但已显式派发白名单时，门禁仍须生效（放宽只针对无治理依据的工作区）
@@ -478,7 +539,7 @@ class TestHooksPipeline(unittest.TestCase):
         inj_res = json.loads(inj_out)
         self.assertEqual(len(inj_res.get("injectSteps", [])), 1)
 
-        gate_proc = subprocess.Popen(
+        default_gate_proc = subprocess.Popen(
             [sys.executable, self.allowlist_script, "--vendor", "antigravity"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -486,6 +547,28 @@ class TestHooksPipeline(unittest.TestCase):
             text=True,
             encoding="utf-8",
             env=env,
+        )
+        default_gate_out, _ = default_gate_proc.communicate(input=json.dumps({
+            "conversationId": MOCK_MAIN_ID,
+            "workspacePaths": [self.sandbox_dir],
+            "cwd": self.sandbox_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": os.path.join(self.sandbox_dir, "src", "allowed_direct.py"), "Content": "# x"},
+            },
+        }))
+        self.assertEqual(json.loads(default_gate_out).get("decision"), "allow")
+
+        strict_env = dict(env, TASK_LOOP_STRICT_GATE="1")
+        gate_proc = subprocess.Popen(
+            [sys.executable, self.allowlist_script, "--vendor", "antigravity"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=strict_env,
         )
         gate_out, _ = gate_proc.communicate(input=json.dumps({
             "conversationId": MOCK_MAIN_ID,
@@ -500,6 +583,30 @@ class TestHooksPipeline(unittest.TestCase):
         gate_res = json.loads(gate_out)
         self.assertEqual(gate_res.get("decision"), "deny")
         self.assertNotIn("hookSpecificOutput", gate_res)
+
+        scoped_env = dict(env, TASK_LOOP_ALLOWLIST=json.dumps(["scripts/hooks/"]))
+        scoped_proc = subprocess.Popen(
+            [sys.executable, self.allowlist_script, "--vendor", "antigravity"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=scoped_env,
+        )
+        scoped_out, _ = scoped_proc.communicate(input=json.dumps({
+            "conversationId": MOCK_TOPIC_ID,
+            "workspacePaths": [self.sandbox_dir],
+            "cwd": self.sandbox_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "mcp_agy-fast_fast_apply_edits",
+                "args": {"cwd": self.sandbox_dir, "edits": [{"path": "src/blocked_by_allowlist.py"}]},
+            },
+        }))
+        scoped_res = json.loads(scoped_out)
+        self.assertEqual(scoped_res.get("decision"), "deny")
+        self.assertIn("ALLOWLIST_EXPANSION_REQUEST", scoped_res.get("reason", ""))
 
     def test_enforce_allowlist_exempt_paths(self):
         os.environ["TASK_LOOP_ALLOWLIST"] = "src/only_allowed.js"

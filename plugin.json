@@ -5,16 +5,14 @@
   "author": "Antigravity Team",
   "capabilities": {
     "skills": [
-      "skills/task-loop",
+      "skills/session-memory-workflow",
       "skills/session-control",
       "skills/subagent",
       "skills/init",
       "skills/session-init",
       "skills/new-session",
       "skills/rebuild-session",
-      "skills/create-task",
       "skills/discuss",
-      "skills/workflow",
       "skills/explore",
       "skills/bugfix-dev",
       "skills/project-memory",

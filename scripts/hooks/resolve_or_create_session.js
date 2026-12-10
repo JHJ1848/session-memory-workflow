@@ -22,31 +22,159 @@ const { execFileSync, execSync } = require('child_process');
 
 const KNOWN_TOPICS = {
   'hook': {
-    title: '[钩子专题] Hooks体系 & 状态拦截',
+    tag: '钩子专题',
+    title: '[01]-[钩子专题]',
     memory_doc: 'docs/memory/hook.md'
   },
   'session_control': {
-    title: '[会话专题] SDK接口封装 & 会话管理',
+    tag: '会话专题',
+    title: '[01]-[会话专题]',
     memory_doc: 'docs/memory/session_control.md'
   },
   'session': {
     alias_for: 'session_control'
   },
   'subagent': {
-    title: '[子代理专题] Subagent机制 & 动态模板',
+    tag: '子代理专题',
+    title: '[01]-[子代理专题]',
     memory_doc: 'docs/memory/subagent.md'
   },
   'dispatch': {
-    title: '[调度专题] 复杂度裁决 & 派单协议',
+    tag: '调度专题',
+    title: '[01]-[调度专题]',
     memory_doc: 'docs/memory/dispatch.md'
   },
   'memory': {
-    title: '[记忆专题] 受控记忆 & 知识沉淀',
+    tag: '记忆专题',
+    title: '[01]-[记忆专题]',
     memory_doc: 'docs/MEMORY.md'
   }
 };
 
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const STANDARD_TOPIC_TITLE_RE = /^\[(\d{2}|100)\]-\[([^\[\]]+)\]$/;
+
+function formatSequence(seq) {
+  const n = parseInt(seq, 10);
+  if (!Number.isFinite(n) || n < 0) return '01';
+  if (n < 100) return String(n).padStart(2, '0');
+  return String(n);
+}
+
+function extractSequenceNumber(title) {
+  if (!title || typeof title !== 'string') return null;
+  const m = title.trim().match(STANDARD_TOPIC_TITLE_RE);
+  if (!m || !m[2].trim()) return null;
+  const n = parseInt(m[1], 10);
+  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+function getRegistryModules(registryData) {
+  if (!registryData || typeof registryData !== 'object') return {};
+  if (registryData.modules && typeof registryData.modules === 'object') return registryData.modules;
+  const agyPart = registryData.vendors && registryData.vendors.antigravity;
+  if (agyPart && agyPart.modules && typeof agyPart.modules === 'object') return agyPart.modules;
+  return {};
+}
+
+function getRegistrySessions(registryData) {
+  if (!registryData || typeof registryData !== 'object') return [];
+  if (Array.isArray(registryData.sessions)) return registryData.sessions;
+  const agyPart = registryData.vendors && registryData.vendors.antigravity;
+  if (agyPart && Array.isArray(agyPart.sessions)) return agyPart.sessions;
+  return [];
+}
+
+function allocateSequence(topicKey, registryData = null, options = {}) {
+  if (options && options.sequence !== undefined && options.sequence !== null && String(options.sequence).trim() !== '') {
+    const explicit = parseInt(options.sequence, 10);
+    if (Number.isInteger(explicit) && explicit >= 0 && explicit <= 100) return explicit;
+  }
+  const modules = getRegistryModules(registryData);
+  const mod = topicKey && modules[topicKey];
+  if (mod && isSessionActive(mod)) {
+    const stickySeq = extractSequenceNumber(mod.title || mod.suggested_topic_name);
+    if (stickySeq !== null && stickySeq >= 1 && stickySeq <= 100) return stickySeq;
+  }
+  const used = new Set();
+  for (const m of Object.values(modules)) {
+    if (!m || !isSessionActive(m)) continue;
+    const seq = extractSequenceNumber(m.title || m.suggested_topic_name);
+    if (seq !== null) used.add(seq);
+  }
+  for (const s of getRegistrySessions(registryData)) {
+    if (!s || !isSessionActive(s)) continue;
+    const seq = extractSequenceNumber(s.title);
+    if (seq !== null) used.add(seq);
+  }
+  for (let n = 1; n <= 100; n += 1) {
+    if (!used.has(n)) return n;
+  }
+  let fallback = 101;
+  while (used.has(fallback)) fallback += 1;
+  return fallback;
+}
+
+function extractCleanDomainTag(rawTitle, topicKey) {
+  if (!rawTitle || typeof rawTitle !== 'string') return topicKey || '专题';
+  let cleaned = rawTitle
+    .replace(/^(?:专题)?受控记忆(?:文档)?[:：]\s*/i, '')
+    .replace(/\[\s*(?:专题)?受控记忆(?:文档)?\s*\]/gi, '')
+    .replace(/\[\s*MEMORY\s*\]/gi, '')
+    .replace(/[#*`]/g, '')
+    .trim();
+  const stdMatch = cleaned.match(/^\[(\d{2}|100)\]\s*[-–—]\s*\[([^\[\]]+)\](.*)$/);
+  if (stdMatch && stdMatch[2].trim()) return stdMatch[2].trim();
+  const bracketMatch = cleaned.match(/^\[([^\[\]]+)\]\s*(.*)$/);
+  if (bracketMatch && bracketMatch[1].trim()) return bracketMatch[1].trim();
+  if (cleaned.includes('&')) return topicKey || '专题';
+  return cleaned || topicKey || '专题';
+}
+
+function resolveTopicTitle(topicKey, topicMeta = {}, registryData = null, options = {}) {
+  if (topicKey === 'main') return '[00]-[主会话]';
+  const seq = allocateSequence(topicKey, registryData, options);
+  const tag = (topicMeta && topicMeta.tag)
+    || extractCleanDomainTag(topicMeta && topicMeta.title, topicKey)
+    || topicKey;
+  return `[${formatSequence(seq)}]-[${tag}]`;
+}
+
+function trySyncAgyConversationTitle(sessionId, title, options = {}) {
+  const syncEnabled = Boolean(
+    (options && (options.syncTitles === true || options.sync_titles === true)) ||
+    process.env.TASK_LOOP_SYNC_TITLES === '1'
+  );
+  if (!syncEnabled || !sessionId || !title) return false;
+  const injected = options && (options.conversationService || options.agyConversationService);
+  let svc = injected || null;
+  if (!svc) {
+    for (const modPath of ['../providers/agy_conversation_service', '../agy_conversation_service', 'agy_conversation_service']) {
+      try {
+        const mod = require(modPath);
+        if (mod && (typeof mod.updateConversationSync === 'function' || typeof mod.updateConversation === 'function')) {
+          svc = mod;
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+  if (!svc) return false;
+  try {
+    if (typeof svc.updateConversationSync === 'function') {
+      const res = svc.updateConversationSync(sessionId, { title });
+      return Boolean(res && res.ok);
+    }
+    if (typeof svc.updateConversation === 'function') {
+      const res = svc.updateConversation(sessionId, { title });
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+      return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
 
 function resolveWorkspaceRoot(workspacePaths) {
   if (Array.isArray(workspacePaths) && workspacePaths.length > 0) {
@@ -125,8 +253,8 @@ function normalizeTopicKey(key) {
   return cleaned;
 }
 
-function createTopicSessionViaAgentApi(agentApiPath, topicKey, topicMeta) {
-  const title = topicMeta.title || `[${topicKey}专题] 领域研发 & 状态治理`;
+function createTopicSessionViaAgentApi(agentApiPath, topicKey, topicMeta, registryData = null, options = {}) {
+  const title = resolveTopicTitle(topicKey, topicMeta, registryData, options);
   const initPrompt = `[${topicKey}专题初始化] 你是 task-loop 项目的【${topicKey}专题负责人】(topic: ${topicKey})。请阅读 ${topicMeta.memory_doc || '相关记忆文档'} 并承接任务。`;
 
   let lastError = null;
@@ -189,12 +317,18 @@ function processPayload(payload) {
     const wsRoot = resolveWorkspaceRoot(payload.workspacePaths);
     const registryObj = findSessionsRegistry(wsRoot);
 
+    const targetRegistry = (registryObj && registryObj.data && registryObj.data.vendors && registryObj.data.vendors.antigravity && !registryObj.data.modules)
+      ? registryObj.data.vendors.antigravity
+      : (registryObj && registryObj.data);
+    const modulesMap = getRegistryModules(registryObj && registryObj.data);
+    const sessionsList = getRegistrySessions(registryObj && registryObj.data);
+
     // =========================================================================
     // 防御策略 1: 规范 UUID 处理
     // =========================================================================
     if (UUID_REGEX.test(recipient)) {
       if (registryObj) {
-        const found = (registryObj.data.sessions || []).find(s => s.session_id === recipient);
+        const found = sessionsList.find(s => s.session_id === recipient);
         // 如果是已归档会话，提醒用户/调用方
         if (found && !isSessionActive(found)) {
           return {
@@ -213,7 +347,7 @@ function processPayload(payload) {
     const knownMeta = KNOWN_TOPICS[topicKey];
 
     let isConfiguredTopic = !!knownMeta;
-    if (registryObj && registryObj.data.modules && registryObj.data.modules[topicKey]) {
+    if (modulesMap && modulesMap[topicKey]) {
       isConfiguredTopic = true;
     }
 
@@ -227,12 +361,12 @@ function processPayload(payload) {
     // =========================================================================
     // 防御策略 3: 幂等性与防重复创建（排除已归档会话）
     // =========================================================================
-    if (registryObj && registryObj.data.modules && registryObj.data.modules[topicKey]) {
-      const modEntry = registryObj.data.modules[topicKey];
+    if (modulesMap && modulesMap[topicKey]) {
+      const modEntry = modulesMap[topicKey];
       const existingId = modEntry.session_id;
       if (existingId && UUID_REGEX.test(existingId)) {
         // 查找对应 session 对象，验证是否活跃
-        const sessionItem = (registryObj.data.sessions || []).find(s => s.session_id === existingId);
+        const sessionItem = sessionsList.find(s => s.session_id === existingId);
         if (isSessionActive(sessionItem) && isSessionActive(modEntry)) {
           return {
             decision: 'allow',
@@ -245,14 +379,20 @@ function processPayload(payload) {
       }
     }
 
+    const matchesTopicSession = (s) => {
+      if (!s) return false;
+      if (s.module_key && String(s.module_key).toLowerCase() === topicKey) return true;
+      if (s.title && s.title.toLowerCase().includes(topicKey)) return true;
+      if (knownMeta && knownMeta.tag && s.title && s.title.includes(knownMeta.tag)) return true;
+      return false;
+    };
+
     // 检查 sessions 列表是否有活跃且标题匹配的专题会话
-    if (registryObj && Array.isArray(registryObj.data.sessions)) {
-      const activeMatched = registryObj.data.sessions.find(s => 
-        isSessionActive(s) && (s.title && s.title.toLowerCase().includes(topicKey))
-      );
+    if (registryObj && Array.isArray(sessionsList)) {
+      const activeMatched = sessionsList.find(s => isSessionActive(s) && matchesTopicSession(s));
       if (activeMatched && activeMatched.session_id) {
-        if (!registryObj.data.modules) registryObj.data.modules = {};
-        registryObj.data.modules[topicKey] = {
+        if (!targetRegistry.modules) targetRegistry.modules = {};
+        targetRegistry.modules[topicKey] = {
           session_id: activeMatched.session_id,
           title: activeMatched.title,
           memory_doc: (knownMeta && knownMeta.memory_doc) || `docs/memory/${topicKey}.md`
@@ -282,11 +422,11 @@ function processPayload(payload) {
     }
 
     const topicMeta = knownMeta || {
-      title: `[${topicKey}专题] 领域研发`,
+      tag: topicKey,
       memory_doc: `docs/memory/${topicKey}.md`
     };
 
-    const createRes = createTopicSessionViaAgentApi(agentApiPath, topicKey, topicMeta);
+    const createRes = createTopicSessionViaAgentApi(agentApiPath, topicKey, topicMeta, registryObj && registryObj.data, payload);
     if (!createRes.success) {
       return {
         decision: 'deny',
@@ -295,32 +435,34 @@ function processPayload(payload) {
     }
 
     const newSessionId = createRes.conversationId;
+    trySyncAgyConversationTitle(newSessionId, createRes.title, payload);
 
     // 持久化更新 sessions.json
-    if (registryObj) {
-      if (!registryObj.data.modules) registryObj.data.modules = {};
-      registryObj.data.modules[topicKey] = {
+    if (registryObj && targetRegistry) {
+      if (!targetRegistry.modules) targetRegistry.modules = {};
+      targetRegistry.modules[topicKey] = {
         session_id: newSessionId,
         title: createRes.title,
         memory_doc: topicMeta.memory_doc
       };
 
-      if (!Array.isArray(registryObj.data.sessions)) {
-        registryObj.data.sessions = [];
+      if (!Array.isArray(targetRegistry.sessions)) {
+        targetRegistry.sessions = [];
       }
 
       // 若之前有旧的同模块条目，将其标记为 archived
-      for (const s of registryObj.data.sessions) {
-        if (s.session_id !== newSessionId && s.title && s.title.toLowerCase().includes(topicKey)) {
+      for (const s of targetRegistry.sessions) {
+        if (s.session_id !== newSessionId && matchesTopicSession(s)) {
           s.archived = true;
           s.archived_at = new Date().toISOString();
         }
       }
 
-      registryObj.data.sessions.push({
+      targetRegistry.sessions.push({
         session_id: newSessionId,
         vendor: 'antigravity',
         title: createRes.title,
+        module_key: topicKey,
         is_main: false,
         archived: false,
         created_at: new Date().toISOString(),
@@ -387,5 +529,9 @@ module.exports = {
   normalizeTopicKey,
   isSessionActive,
   findAgentApiBinary,
-  KNOWN_TOPICS
+  KNOWN_TOPICS,
+  formatSequence,
+  extractSequenceNumber,
+  allocateSequence,
+  resolveTopicTitle
 };

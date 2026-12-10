@@ -5,9 +5,9 @@ description: "[task-loop] 用户明确要求创建长期专题会话，或将已
 
 # 创建或绑定专题会话
 
-1. 按当前宿主的 `main_thread_id` 判断角色。确认专题职责、`module_key`、标题 `[专题名称] 核心功能1 & 核心功能2` 和 `docs/memory/<key>.md`。优先复用同项目、同宿主的现有可续接绑定。缺少记忆框架时先用 [memory-init](../memory-init/SKILL.md)。
+1. 按当前宿主的 `main_thread_id` 判断角色。确认专题职责、`module_key`、标题 `[序号]-[xxx]`（如 `[01]-[xxx]`）和 `docs/memory/<key>.md`。优先复用同项目、同宿主的现有可续接绑定。缺少记忆框架时先用 [memory-init](../memory-init/SKILL.md)。
 2. **预览。** `new_topic_session --dry-run` 只推导标题、路径及状态。仅指定 `--doc` 或 `--topic` 的正式调用要求已有文档。用 `--create-topic <key> --topic-title "<标题>"` 指定新专题。确认后的重建才用 `--force`；批量补齐须单独授权。
-3. **执行。** 已登记 Main 按确认的范围创建顶层专题；已有顶层会话需要登记时用 `--bind-current` 就地绑定。身份、项目归属或授权不明确时先对齐。任务定界与派单使用 [create-task](../create-task/SKILL.md)。
+3. **执行。** 已登记 Main 按确认的范围创建顶层专题；已有顶层会话需要登记时用 `--bind-current` 就地绑定。身份、项目归属或授权不明确时先对齐。任务定界与派单使用 [session-memory-workflow](../session-memory-workflow/SKILL.md)。
 
 ## Codex
 

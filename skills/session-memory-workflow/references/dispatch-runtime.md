@@ -1,12 +1,23 @@
-# create-task 派遣手册
+# session-memory-workflow（SMW）协同编排与派遣手册
 
-本手册用于用户明确要求把独立任务发给已有专题的场景。在当前会话新建任务时，按 [create-task](../SKILL.md) 定界即可。
+本手册用于配合 SMW 总入口 [session-memory-workflow](../SKILL.md)（及插件根 `SKILL.md`、`README.md`）进行编排模式分流、独立任务定界以及向已有长期专题会话派单。在当前会话就地开单或执行简单任务时，按 [session-memory-workflow](../SKILL.md) 定界即可。
 
-## 1. 定界与定位
+## 1. 编排方式分流与适用场景
 
-先按目标项目的 `AGENTS.md` 确认主会话身份和派单权限。以一个独立任务为单位保留任务 ID、标题、用户原始需求、职责范围、验收条件和验证方式。将只读取证标为 `EXPLORE`，把已授权的代码或配置修改标为 `WORK`，后者需要项目相对路径白名单。发送前按插件的 `references/dispatch-contract.md` 组织前序任务边界、业务背景、影响分析、实施范围和验收。每条 `WORK` 说明先加载当前宿主实际注册的 `bugfix-dev`。收件人无法加载时先回报，再处理写入。
+按任务规模、并发度与领域持续性选择最合适的推进方式，不强制全部走跨会话派单：
 
-`$pluginRoot` 指向包含 `scripts/` 与 `references/` 的 task-loop 插件或源码根目录。独立安装的 Skill 应从宿主确认实际插件位置。`$projectRoot` 指向目标项目根，两个路径分别传入。下面以 `$moduleKey` 为已确认的专题键，`$vendor` 为当前宿主的厂商键，示例变量应先赋值再运行。
+- **简单直改 / 单域排查**：涉及单模块微调、局部缺陷修复或文档/规则维护时，直接处理或加载 [explore](../explore/SKILL.md) / [bugfix-dev](../bugfix-dev/SKILL.md)（短对话用 [discuss](../discuss/SKILL.md)）就地闭环。
+- **并行扇出 / 阶段流水线（AGY 原生推荐）**：面向多文件、多检查角度或分阶段聚合的批处理任务，使用 `/run-workflow`（`run_workflow`）。
+- **多角色团队协作 / 共享看板（AGY 原生推荐）**：面向需要共享看板、多角色并行或独立沙箱隔离的任务，使用 `/swarm` 或 `invoke_subagent`。
+- **长期领域沉淀 / 跨轮次 KV Cache**：面向需要长期积累领域上下文、跨会话协同或跨宿主（Antigravity / Codex / Claude Code / ZCode）持久化追踪的专题，复用或新建长期专题物理会话（[session-init](../session-init/SKILL.md) / [new-session](../new-session/SKILL.md) / [rebuild-session](../rebuild-session/SKILL.md)），专题命名统一采用 `[序号]-[xxx]`（示例：`[01]-[xxx]`）。
+
+## 2. 独立任务定界与定位
+
+选择跨专题协作或用户明确要求独立开任务/派单时，先按目标项目的 `AGENTS.md` 与当前宿主分区核对主会话身份和权限（缺少主会话登记时先走 [session-init](../session-init/SKILL.md)）。以一个独立任务为单位保留任务 ID、标题、用户原始需求、职责范围、验收条件和验证方式。将只读取证标为 `EXPLORE`，把已授权的代码或配置修改标为 `WORK`，后者需要项目相对路径白名单（Allowlist）。
+
+发送前按插件的 [派单契约](../../../references/dispatch-contract.md) 组织前序任务边界、业务背景、影响分析、实施范围和验收。每条 `WORK` 说明先加载当前宿主实际注册的 `bugfix-dev`。简单事项交一个专题，中等任务由一个专题交付，复杂任务只拆为边界独立、写入范围互斥的子任务。收件人无法加载 `bugfix-dev` 时先回报，再处理写入。
+
+`$pluginRoot` 指向包含 `scripts/` 与 `references/` 的插件或源码根目录。独立安装的 Skill 应从宿主确认实际插件位置。`$projectRoot` 指向目标项目根，两个路径分别传入。下面以 `$moduleKey` 为已确认的专题键，`$vendor` 为当前宿主的厂商键，示例变量应先赋值再运行。
 
 ```powershell
 node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" --vendor "$vendor" --key main_thread_id
@@ -16,13 +27,13 @@ node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" -
 
 前两条读取 `.agents/task-loop/sessions.json` 的厂商分区，第三条查询 `topics.json` 的专题清单。按键读取，确需对照多个条目时用 `--all`。核对专题的 `vendor`、`resumable: true`、`session_id` 和项目归属。Codex 还要求 `id_kind: "threadId"`。变量 `$targetId` 使用已核实的接收 ID。找不到可续接绑定时保留待派发任务单。绑定处于 `PENDING_CREATION` 时，等已有创建流程提供正式 ID 并核实绑定后再发送。
 
-## 2. 选择派遣模式
+## 3. 选择派遣模式
 
 读取目标项目的派单规范和适用的 `config/user_preferences.json`，取 `main_session_policy.enable_file_state_machine`。默认轻量模式直接发送带任务 ID 的正文，复用已有会话注册；本次派单无需新增 `todo.json`、派单包或租约。若宿主的写入 Hook 需要机器可读白名单，按该项目已配置的途径核对本次任务白名单可达；正文里的路径仅供接收人阅读。
 
 文件状态机已开启时，按下一节准备派单包后再发信。用户仅要求草稿或预览时，返回拟派发内容及目标，跳过会产生租约或派单包的命令。
 
-## 3. 文件状态机的 JSON 和脚本
+## 4. 文件状态机的 JSON 和脚本
 
 运行目录为目标项目的 `.agents/task-loop/`。预检和生成器兼容在该目录整体缺失时读取旧 `.codex/task-loop/`。同一次派单以实际命中的目录（以下称 `$runtimeDir`）作为状态和回执来源。
 
@@ -64,7 +75,7 @@ $task | Select-Object id, state, status, confirmation, assignee_thread_id, allow
 ```
 
 1. 用下面第一条执行派单前置检查。只有 `action: "DISPATCH"` 且 `item_id` 等于本次任务才执行第二条。生成器取首个 `state` 不为 `done` 或 `cancelled` 的事项，命令参数无法选择任务 ID。遇到 `DISCUSS`、`NOOP` 或 `INVALID` 时按原因处理，保留已有队列次序。
-2. 为执行回合取唯一的 `$runId`（例如 UUID）。同一回合继续使用同一 ID。生成成功返回 `action: "PREPARED"` 和 `packet_path`。读取包后，对照本轮任务核实 `task_id`、`run_id`、`target_thread_id`、目标、白名单及验收条件。省略 `agent_goal.allowlist` 会得到 `["*"]`，应明确填写并按授权核对。包内的 `authorization` 默认值不会扩大用户授予的 Git 或写入权限。将核对后的派单包信息与第 1 节正文一起发送，保留正文中的原始需求及限制。
+2. 为执行回合取唯一的 `$runId`（例如 UUID）。同一回合继续使用同一 ID。生成成功返回 `action: "PREPARED"` 和 `packet_path`。读取包后，对照本轮任务核实 `task_id`、`run_id`、`target_thread_id`、目标、白名单及验收条件。省略 `agent_goal.allowlist` 会得到 `["*"]`，应明确填写并按授权核对。包内的 `authorization` 默认值不会扩大用户授予的 Git 或写入权限。将核对后的派单包信息与第 2 节正文一起发送，保留正文中的原始需求及限制。
 3. 有发送回执后，按当前项目的状态更新途径将这项任务记为已派发（例如 `state` 和 `status` 均为 `dispatched`）。在获得验收结果或中止本回合后，用第三条释放本回合租约。检查 `lease.json` 的所有者，`NOOP / run_id_mismatch` 表示其他回合持有。包生成或发送失败后，先核实回合状态，避免重复发送或清除其他回合的锁。旧派单包可能被写入 Hook 按目标会话读取，结束时按已有流程归档失效的派单包。
 
 预检并确认返回的是本次任务。
@@ -92,7 +103,7 @@ node "$pluginRoot/scripts/release_task_loop_lease.js" --lease "$runtimeDir/lease
 
 `$runtimeDir` 指上文实际命中的状态目录。上述命令均有同名 Python 版本，使用 `python` 和 `.py`，标志一致。
 
-## 4. 向已核实的专题发送
+## 5. 向已核实的专题发送
 
 将完整派单正文赋给 `$message`。优先使用当前宿主已经提供的原生工具。每个任务只选一个发送入口。
 
@@ -108,6 +119,11 @@ node "$pluginRoot/scripts/providers/spawn_zcode_session.js" send --session "$tar
 claude -p --resume "$targetId" "$message" --output-format json
 ```
 
-## 5. 完成、阻塞与退回
+## 6. 验收、阻塞与退回
 
-回报任务 ID、接收专题、实际派发状态和可用证据。收件回执仅确认请求已提交。交付前核对实际加载的 Skill、变更文件、业务断言和验证结果。Main 按项目规则验收，再把该任务标为完成；验收未通过则回原专题继续同一任务。若发信状态不明，先用宿主回执或目标会话记录核对，再决定是否重试。
+回报任务 ID、接收专题、实际派发状态和可用证据。收件回执仅确认请求已提交。交付前核对实际加载的 Skill、变更文件（Diff 白名单）、业务断言与可观察验收结果，以及失败或未验证事项；需要人工核验时给出最短操作路径和预期结果，超范围先对齐授权。按项目规则验收后再把该任务标为完成；验收未通过则回原专题继续同一任务。若发信状态不明，先用宿主回执或目标会话记录核对，再决定是否重试。确认归档的知识走 `memory-put`，跨项目经验走 `session-gotcha-extractor`。
+
+## 7. 会话控制六大能力与双向文档索引
+
+- 派单或维护专题实体时涉及“会话新建 / 删除与归档 / 重命名 / 位置排序移动（AGY 仅 pinned/starred/groupId，无任意拖拽序 RPC）/ 暂停工作（仅 Python SDK `cancel()` 或停子代理/后台任务，无 HTTP 顶层暂停 RPC）/ 继续工作”六大操作，完整参数与跨厂商边界已注册于根 `SKILL.md` 与 `README.md`。
+- Antigravity 线上同步脚本见 `scripts/manage_agy_conversation.{js,py}` 与 [AGY SDK 手册](../../../references/sdk/agy.md)；跨厂商能力总索引见 [session-control](../../session-control/SKILL.md) 与 [SDK 索引](../../../references/sdk/README.md)。

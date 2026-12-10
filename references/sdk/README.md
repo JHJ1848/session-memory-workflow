@@ -2,6 +2,8 @@
 
 本文档定义了 `task-loop` 中跨厂商智能体（Google Antigravity、OpenAI Codex 与 Anthropic Claude Code）的核心解耦架构规范，涵盖 **Hook 拦截与上下文注入**、**Session 会话调度与状态持久化** 以及 **Question 原生问答与选项交互** 三大核心支柱，并定义不新增 runtime 的 **Execution/Capability/Authority Context** 跨切面边界。
 
+> **文档编写规范（重要）**：本仓库所有内部 `.md` 文档严格禁止使用 Markdown 表格语法（管道符与横线分隔表），结构化映射矩阵与参数契约统一使用 `json` 代码块或无序/有序列表表达。
+
 ---
 
 ## 一、三大跨厂商解耦支柱与执行边界 (Three Pillars + Execution Boundary)
@@ -17,8 +19,8 @@
 │ • PreInvocation  │ • get_current_id()   │ • ask_user_choice()          │
 │   瞬态上下文注入 │ • scan_sessions()    │ • confirm_action()           │
 │ • PreToolUse     │ • spawn() / send()   │ • 杜绝纯文本手打选项红线     │
-│   白名单物理门禁 │ • manage()           │ • 原生交互模态与单键降级     │
-│ • 零污染项目规则 │ • Schema v4 分区状态 │ • 决策推演与门禁审批统一     │
+│   白名单物理门禁 │ • manage() / fork()  │ • 原生交互模态与单键降级     │
+│ • 零污染项目规则 │ • Schema v4/v5 状态  │ • 决策推演与门禁审批统一     │
 └──────────────────┴──────────────────────┴──────────────────────────────┘
 ```
 
@@ -55,7 +57,7 @@ QuestionProvider 是现有契约支柱，继续负责原生问答、选项和确
     "doc_path": "references/sdk/session.md",
     "core_features": [
       "六大标准原语: get_current_session_id, scan, spawn, send, manage, await_reply",
-      "Schema v4 顶层厂商独立分区持久化与物理镜像文件 (sessions.<vendor>.json)",
+      "Schema v4/v5 顶层厂商独立分区持久化与物理镜像文件 (sessions.<vendor>.json)",
       "粘性绑定保护 (Sticky Binding Lock) 机制",
       "双阶梯看门狗: 30s 响应探针循环与 120s 偏差巡检门禁"
     ]
@@ -64,7 +66,7 @@ QuestionProvider 是现有契约支柱，继续负责原生问答、选项和确
     "pillar": "QuestionProvider 原生问答与选项交互",
     "doc_path": "references/sdk/question.md",
     "core_features": [
-      "彻底杜绝纯文本提问 ('请回复确认落盘') 不良惯性与脆弱交互",
+      "避免纯文本提问 ('请回复确认落盘') 不良惯性与脆弱交互",
       "优先且强制调用宿主原生问答组件 (AGY ask_question / Codex Desktop 选项 / Claude Confirm)",
       "推荐项标注 (Recommended) 与用户第一人称响应视角规范",
       "Node.js 与 Python 双轨交互单键降级保障"
@@ -87,10 +89,13 @@ QuestionProvider 是现有契约支柱，继续负责原生问答、选项和确
     "capabilities": [
       "原生问答交互: ask_question 交互式模态弹窗与选项",
       "生命周期 Hook: PreInvocation 动态注入, PreToolUse 物理拦截",
-      "原生子代理拉起: invoke_subagent / define_subagent",
-      "跨会话通信: send_message 原生工具与 agentapi CLI 管道",
-      "后台守护与事件唤醒: Reactive Wakeup 零 Token 挂起机制",
-      "官方 Python SDK 与 Node.js 原生标准库双轨对接"
+      "内置 Sidebus 与定时原语: send_message / invoke_subagent / define_subagent / manage_subagents / schedule + manage_task",
+      "原生多代理编排: /swarm 共享消息板 (swarm 工具) 与 run_workflow 动态 Python 编排引擎",
+      "会话分叉: ForkConversation (branch-session) 保留既有步骤与工作区无感分叉",
+      "官方 ConversationService Connect HTTP+JSON: Create/List/Get/Update/DeleteConversation，支持左侧目录实时改名/置顶/星标/归档/分组及跨项目 projectId 隔离",
+      "跨项目通信与管理工具链: agy_conversation_service.{js,py} 与 manage_agy_conversation.{js,py} (list/get/create/rename/update/delete/cross-send + GOTCHA-002 四环境变量净化)",
+      "后台守护与事件唤醒: Reactive Wakeup 零 Token 挂起机制与 agentapi CLI 管道",
+      "官方 Python SDK (google-antigravity) 与 Node.js / Python 原生标准库双轨对接"
     ]
   },
   {
@@ -127,11 +132,12 @@ QuestionProvider 是现有契约支柱，继续负责原生问答、选项和确
 
 ---
 
-## 三、双轨运行时优先策略 (Dual-Runtime Policy)
+## 三、双轨运行时优先策略与文档规范 (Dual-Runtime & Doc Standards)
 
-1. **Node.js (18+) Primary 黄金事实源**：核心工作流工具、会话调度与 Hook 脚本强制优先使用 Node.js 执行，全量采用原生内置模块构建，零 npm 依赖；
-2. **Python (3.8+) 标准库等价薄适配**：同步维护零 pip 依赖的标准库 Python 实现，作为跨平台兼容与无 Node 环境下的高兼容兜底备选；
-3. **双向契约对拍**：通过 `test_contract_parity.test.js` 严格核验状态机、Hook 逻辑与会话探针跨运行时等价性。
+1. **Node.js (18+) Primary 黄金事实源**：核心工作流工具、会话调度、Connect HTTP+JSON 客户端与 Hook 脚本优先使用 Node.js 执行，全部采用原生内置模块构建，零 npm 依赖；
+2. **Python (3.8+) 标准库等价实现**：同步维护零 pip 依赖的标准库 Python 实现，作为跨平台兼容与无 Node 环境下的高兼容备选；
+3. **双向契约对拍**：通过 `test_contract_parity.test.js` 与 `test_agy_conversation_service.*` 核验状态机、Hook 逻辑、ConversationService 客户端与会话探针跨运行时等价性；
+4. **内部 `.md` 文档禁用 Markdown 表格规范**：所有 `references/`、`docs/` 与 `skills/` 下的内部 Markdown 文档严禁使用 Markdown 表格，统一使用 ` ```json ` 结构化代码块或列表表达多维映射。
 
 ---
 
@@ -139,6 +145,11 @@ QuestionProvider 是现有契约支柱，继续负责原生问答、选项和确
 
 ```json
 [
+  {
+    "name": "Google Antigravity (AGY) SDK 规范",
+    "doc_path": "references/sdk/agy.md",
+    "type": "Architecture Specification"
+  },
   {
     "name": "Hook 生命周期规范",
     "doc_path": "references/sdk/hook.md",

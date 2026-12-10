@@ -31,32 +31,184 @@ if sys.platform == "win32":
         pass
 
 UUID_PATTERN = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+STANDARD_TOPIC_TITLE_RE = re.compile(r"^\[(\d{2}|100)\]-\[([^\[\]]+)\]$")
 
 KNOWN_TOPICS = {
     "hook": {
-        "title": "[钩子专题] Hooks体系 & 状态拦截",
+        "tag": "钩子专题",
+        "title": "[01]-[钩子专题]",
         "memory_doc": "docs/memory/hook.md"
     },
     "session_control": {
-        "title": "[会话专题] SDK接口封装 & 会话管理",
+        "tag": "会话专题",
+        "title": "[01]-[会话专题]",
         "memory_doc": "docs/memory/session_control.md"
     },
     "session": {
         "alias_for": "session_control"
     },
     "subagent": {
-        "title": "[子代理专题] Subagent机制 & 动态模板",
+        "tag": "子代理专题",
+        "title": "[01]-[子代理专题]",
         "memory_doc": "docs/memory/subagent.md"
     },
     "dispatch": {
-        "title": "[调度专题] 复杂度裁决 & 派单协议",
+        "tag": "调度专题",
+        "title": "[01]-[调度专题]",
         "memory_doc": "docs/memory/dispatch.md"
     },
     "memory": {
-        "title": "[记忆专题] 受控记忆 & 知识沉淀",
+        "tag": "记忆专题",
+        "title": "[01]-[记忆专题]",
         "memory_doc": "docs/MEMORY.md"
     }
 }
+
+
+def format_sequence(seq):
+    try:
+        n = int(seq)
+    except (TypeError, ValueError):
+        return "01"
+    if n < 0:
+        return "01"
+    if n < 100:
+        return f"{n:02d}"
+    return str(n)
+
+
+def extract_sequence_number(title):
+    if not title or not isinstance(title, str):
+        return None
+    m = STANDARD_TOPIC_TITLE_RE.match(title.strip())
+    if not m or not m.group(2).strip():
+        return None
+    n = int(m.group(1))
+    return n if 0 <= n <= 100 else None
+
+
+def _get_registry_modules(registry_data):
+    if not isinstance(registry_data, dict):
+        return {}
+    if isinstance(registry_data.get("modules"), dict):
+        return registry_data["modules"]
+    agy_part = (registry_data.get("vendors") or {}).get("antigravity")
+    if isinstance(agy_part, dict) and isinstance(agy_part.get("modules"), dict):
+        return agy_part["modules"]
+    return {}
+
+
+def _get_registry_sessions(registry_data):
+    if not isinstance(registry_data, dict):
+        return []
+    if isinstance(registry_data.get("sessions"), list):
+        return registry_data["sessions"]
+    agy_part = (registry_data.get("vendors") or {}).get("antigravity")
+    if isinstance(agy_part, dict) and isinstance(agy_part.get("sessions"), list):
+        return agy_part["sessions"]
+    return []
+
+
+def allocate_sequence(topic_key, registry_data=None, options=None):
+    options = options or {}
+    explicit_raw = options.get("sequence")
+    if explicit_raw is not None and str(explicit_raw).strip() != "":
+        try:
+            explicit = int(explicit_raw)
+            if 0 <= explicit <= 100:
+                return explicit
+        except (TypeError, ValueError):
+            pass
+
+    modules = _get_registry_modules(registry_data)
+    mod = modules.get(topic_key) if topic_key else None
+    if mod and is_session_active(mod):
+        sticky_seq = extract_sequence_number(mod.get("title") or mod.get("suggested_topic_name"))
+        if sticky_seq is not None and 1 <= sticky_seq <= 100:
+            return sticky_seq
+
+    used = set()
+    for m in modules.values():
+        if not m or not is_session_active(m):
+            continue
+        seq = extract_sequence_number(m.get("title") or m.get("suggested_topic_name"))
+        if seq is not None:
+            used.add(seq)
+    for s in _get_registry_sessions(registry_data):
+        if not s or not is_session_active(s):
+            continue
+        seq = extract_sequence_number(s.get("title"))
+        if seq is not None:
+            used.add(seq)
+
+    for n in range(1, 101):
+        if n not in used:
+            return n
+    fallback = 101
+    while fallback in used:
+        fallback += 1
+    return fallback
+
+
+def _extract_clean_domain_tag(raw_title, topic_key):
+    if not raw_title or not isinstance(raw_title, str):
+        return topic_key or "专题"
+    cleaned = re.sub(r"^(?:专题)?受控记忆(?:文档)?[:：]\s*", "", raw_title, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\[\s*(?:专题)?受控记忆(?:文档)?\s*\]", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\[\s*MEMORY\s*\]", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[#*`]", "", cleaned).strip()
+    std_match = re.match(r"^\[(\d{2}|100)\]\s*[-–—]\s*\[([^\[\]]+)\](.*)$", cleaned)
+    if std_match and std_match.group(2).strip():
+        return std_match.group(2).strip()
+    bracket_match = re.match(r"^\[([^\[\]]+)\]\s*(.*)$", cleaned)
+    if bracket_match and bracket_match.group(1).strip():
+        return bracket_match.group(1).strip()
+    if "&" in cleaned:
+        return topic_key or "专题"
+    return cleaned or topic_key or "专题"
+
+
+def resolve_topic_title(topic_key, topic_meta=None, registry_data=None, options=None):
+    if topic_key == "main":
+        return "[00]-[主会话]"
+    topic_meta = topic_meta or {}
+    seq = allocate_sequence(topic_key, registry_data, options)
+    tag = topic_meta.get("tag") or _extract_clean_domain_tag(topic_meta.get("title"), topic_key) or topic_key
+    return f"[{format_sequence(seq)}]-[{tag}]"
+
+
+def _try_sync_agy_conversation_title(session_id, title, options=None):
+    options = options or {}
+    sync_enabled = bool(
+        options.get("sync_titles") is True
+        or options.get("syncTitles") is True
+        or os.environ.get("TASK_LOOP_SYNC_TITLES") == "1"
+    )
+    if not sync_enabled or not session_id or not title:
+        return False
+    svc = options.get("conversation_service") or options.get("agy_conversation_service")
+    if svc is None:
+        scripts_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        for mod_name in ("agy_conversation_service", "providers.agy_conversation_service"):
+            try:
+                mod = __import__(mod_name, fromlist=["*"])
+                if hasattr(mod, "updateConversation") or hasattr(mod, "update_conversation"):
+                    svc = mod
+                    break
+            except Exception:
+                pass
+    if svc is None:
+        return False
+    try:
+        fn = getattr(svc, "updateConversation", None) or getattr(svc, "update_conversation", None)
+        if callable(fn):
+            fn(session_id, {"title": title})
+            return True
+    except Exception:
+        return False
+    return False
 
 
 def resolve_workspace_root(workspace_paths):
@@ -126,8 +278,8 @@ def normalize_topic_key(key):
     return cleaned
 
 
-def create_topic_session_via_agent_api(agent_api_path, topic_key, topic_meta):
-    title = topic_meta.get("title", f"[{topic_key}专题] 领域研发")
+def create_topic_session_via_agent_api(agent_api_path, topic_key, topic_meta, registry_data=None, options=None):
+    title = resolve_topic_title(topic_key, topic_meta, registry_data, options)
     init_prompt = f"[{topic_key}专题初始化] 你是 task-loop 项目的【{topic_key}专题负责人】(topic: {topic_key})。请阅读 {topic_meta.get('memory_doc', '相关记忆文档')} 并承接任务。"
 
     last_error = None
@@ -170,11 +322,19 @@ def process_payload(payload):
         ws_root = resolve_workspace_root(payload.get("workspacePaths"))
         registry_obj = find_sessions_registry(ws_root)
 
+        registry_data = registry_obj["data"] if registry_obj else None
+        target_registry = (
+            registry_data["vendors"]["antigravity"]
+            if (isinstance(registry_data, dict) and isinstance((registry_data.get("vendors") or {}).get("antigravity"), dict) and "modules" not in registry_data)
+            else registry_data
+        )
+        modules_map = _get_registry_modules(registry_data)
+        sessions_list = _get_registry_sessions(registry_data)
+
         # 1. 规范 UUID 处理
         if UUID_PATTERN.match(recipient):
             if registry_obj:
-                sessions = registry_obj["data"].get("sessions", [])
-                for s in sessions:
+                for s in sessions_list:
                     if s.get("session_id") == recipient:
                         if not is_session_active(s):
                             return {
@@ -189,7 +349,7 @@ def process_payload(payload):
         known_meta = KNOWN_TOPICS.get(topic_key)
 
         is_configured = bool(known_meta)
-        if registry_obj and "modules" in registry_obj["data"] and topic_key in registry_obj["data"]["modules"]:
+        if topic_key in modules_map:
             is_configured = True
 
         if not is_configured:
@@ -199,24 +359,35 @@ def process_payload(payload):
             }
 
         # 3. 幂等复用与防重复（排除已归档）
-        if registry_obj and "modules" in registry_obj["data"] and topic_key in registry_obj["data"]["modules"]:
-            mod_entry = registry_obj["data"]["modules"][topic_key]
+        if topic_key in modules_map:
+            mod_entry = modules_map[topic_key]
             existing_id = mod_entry.get("session_id")
             if existing_id and UUID_PATTERN.match(existing_id):
-                sessions = registry_obj["data"].get("sessions", [])
-                s_item = next((s for s in sessions if s.get("session_id") == existing_id), None)
+                s_item = next((s for s in sessions_list if s.get("session_id") == existing_id), None)
                 if is_session_active(s_item) and is_session_active(mod_entry):
                     return {"decision": "allow", "overwrite": {"Recipient": existing_id}}
 
+        def matches_topic_session(s):
+            if not isinstance(s, dict):
+                return False
+            if s.get("module_key") and str(s.get("module_key")).lower() == topic_key:
+                return True
+            title_val = s.get("title") or ""
+            if topic_key in title_val.lower():
+                return True
+            if known_meta and known_meta.get("tag") and known_meta["tag"] in title_val:
+                return True
+            return False
+
         # 检查 sessions 列表中活跃且匹配的会话
-        if registry_obj and isinstance(registry_obj["data"].get("sessions"), list):
-            for s in registry_obj["data"]["sessions"]:
-                if is_session_active(s) and s.get("title") and topic_key in s["title"].lower():
+        if registry_obj and isinstance(sessions_list, list):
+            for s in sessions_list:
+                if is_session_active(s) and matches_topic_session(s):
                     s_id = s.get("session_id")
                     if s_id:
-                        if "modules" not in registry_obj["data"]:
-                            registry_obj["data"]["modules"] = {}
-                        registry_obj["data"]["modules"][topic_key] = {
+                        if "modules" not in target_registry:
+                            target_registry["modules"] = {}
+                        target_registry["modules"][topic_key] = {
                             "session_id": s_id,
                             "title": s.get("title"),
                             "memory_doc": (known_meta.get("memory_doc") if known_meta else f"docs/memory/{topic_key}.md")
@@ -236,8 +407,8 @@ def process_payload(payload):
                 "reason": f"[Session Resolver] 目标专题 '{topic_key}' 尚未初始化（或旧会话已归档），且当前环境未找到 'agentapi' 工具。请先在终端运行初始化脚本或由主会话使用 invoke_subagent 创建临时子代理。"
             }
 
-        topic_meta = known_meta or {"title": f"[{topic_key}专题] 领域研发", "memory_doc": f"docs/memory/{topic_key}.md"}
-        create_res = create_topic_session_via_agent_api(agent_api_path, topic_key, topic_meta)
+        topic_meta = known_meta or {"tag": topic_key, "memory_doc": f"docs/memory/{topic_key}.md"}
+        create_res = create_topic_session_via_agent_api(agent_api_path, topic_key, topic_meta, registry_data, payload)
         if not create_res.get("success"):
             return {
                 "decision": "deny",
@@ -245,28 +416,30 @@ def process_payload(payload):
             }
 
         new_session_id = create_res["conversationId"]
+        _try_sync_agy_conversation_title(new_session_id, create_res["title"], payload)
 
         # 更新 sessions.json
-        if registry_obj:
-            if "modules" not in registry_obj["data"]:
-                registry_obj["data"]["modules"] = {}
-            registry_obj["data"]["modules"][topic_key] = {
+        if registry_obj and target_registry is not None:
+            if "modules" not in target_registry:
+                target_registry["modules"] = {}
+            target_registry["modules"][topic_key] = {
                 "session_id": new_session_id,
                 "title": create_res["title"],
                 "memory_doc": topic_meta.get("memory_doc")
             }
-            if "sessions" not in registry_obj["data"]:
-                registry_obj["data"]["sessions"] = []
+            if "sessions" not in target_registry:
+                target_registry["sessions"] = []
 
-            for s in registry_obj["data"]["sessions"]:
-                if s.get("session_id") != new_session_id and s.get("title") and topic_key in s.get("title", "").lower():
+            for s in target_registry["sessions"]:
+                if s.get("session_id") != new_session_id and matches_topic_session(s):
                     s["archived"] = True
                     s["archived_at"] = datetime.utcnow().isoformat() + "Z"
 
-            registry_obj["data"]["sessions"].append({
+            target_registry["sessions"].append({
                 "session_id": new_session_id,
                 "vendor": "antigravity",
                 "title": create_res["title"],
+                "module_key": topic_key,
                 "is_main": False,
                 "archived": False,
                 "created_at": datetime.utcnow().isoformat() + "Z",

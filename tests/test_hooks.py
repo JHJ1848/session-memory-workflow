@@ -45,6 +45,15 @@ class TestAntigravityHooks(unittest.TestCase):
                     "is_main": False,
                     "created_at": "2026-08-25T05:48:23Z",
                     "last_active_at": "2026-08-25T05:48:23Z"
+                },
+                {
+                    "session_id": "idle-topic-uuid-7777",
+                    "title": "[空闲专题] 无阻塞任务专题",
+                    "summary": "空闲专题协同测试",
+                    "memory_docs": ["docs/memory/idle.md"],
+                    "is_main": False,
+                    "created_at": "2026-08-25T05:48:23Z",
+                    "last_active_at": "2026-08-25T05:48:23Z"
                 }
             ],
             "modules": {
@@ -52,6 +61,11 @@ class TestAntigravityHooks(unittest.TestCase):
                     "session_id": "hook-topic-uuid-5678",
                     "title": "[钩子专题] Hooks体系 & 状态拦截",
                     "memory_docs": ["docs/memory/hook.md"]
+                },
+                "idle_mod": {
+                    "session_id": "idle-topic-uuid-7777",
+                    "title": "[空闲专题] 无阻塞任务专题",
+                    "memory_docs": ["docs/memory/idle.md"]
                 }
             }
         }
@@ -87,8 +101,19 @@ class TestAntigravityHooks(unittest.TestCase):
         self.assertIn("injectSteps", res)
         self.assertEqual(len(res["injectSteps"]), 1)
         msg = res["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("是否主会话: 是 (Main Thread)", msg)
-        self.assertIn("[主会话] 任务编排 & 治理中枢", msg)
+        self.assertIn("身份: 主会话 (Main Thread) | 专题: [主会话] 任务编排 & 治理中枢", msg)
+        self.assertIn("关联记忆: docs/MEMORY.md", msg)
+        self.assertIn("session-memory-workflow", msg)
+        self.assertIn("/run-workflow", msg)
+        self.assertIn("/swarm", msg)
+        self.assertNotIn("Turn #", msg)
+        self.assertNotIn("专题集群态势:", msg)
+        self.assertNotIn("严禁主会话自身直接编辑模块业务代码", msg)
+        self.assertLessEqual(len(msg), 350)
+
+        payload_t15 = dict(payload, invocationNum=15)
+        res_t15 = process_inject_payload(payload_t15)
+        self.assertEqual(res_t15["injectSteps"][0]["ephemeralMessage"], msg)
 
     def test_pre_invocation_topic_session(self):
         payload = {
@@ -102,13 +127,27 @@ class TestAntigravityHooks(unittest.TestCase):
         self.assertEqual(len(res["injectSteps"]), 1)
         msg = res["injectSteps"][0]["ephemeralMessage"]
         self.assertIn("会话 ID: hook-topic-uuid-5678", msg)
-        self.assertIn("是否主会话: 否 (Topic Session)", msg)
-        self.assertIn("专题主题: [钩子专题] Hooks体系 & 状态拦截", msg)
-        self.assertIn("所属模块: hook", msg)
-        self.assertIn("创建时间: 2026-08-25T05:48:23Z", msg)
-        self.assertIn("关联记忆文档: docs/memory/hook.md", msg)
-        self.assertIn("TASK-HOOK-01", msg)
-        self.assertIn("Allowlist", msg)
+        self.assertIn("身份: 专题会话 (Topic Session) | 模块: hook | 专题: [钩子专题] Hooks体系 & 状态拦截", msg)
+        self.assertIn("关联记忆: docs/memory/hook.md", msg)
+        self.assertIn("活跃任务 [TASK-HOOK-01]:", msg)
+        self.assertIn("Allowlist:", msg)
+        self.assertIn("send_message(recipient=", msg)
+        self.assertNotIn("Turn #", msg)
+        self.assertLessEqual(len(msg), 420)
+
+        idle_res = process_inject_payload({
+            "vendor": "antigravity",
+            "conversationId": "idle-topic-uuid-7777",
+            "workspacePaths": [self.temp_dir],
+            "invocationNum": 1,
+            "isTest": True
+        })
+        self.assertEqual(len(idle_res["injectSteps"]), 1)
+        idle_msg = idle_res["injectSteps"][0]["ephemeralMessage"]
+        self.assertIn("身份: 专题会话 (Topic Session)", idle_msg)
+        self.assertIn("无阻塞派单时可直接协助本领域", idle_msg)
+        self.assertIn("send_message(recipient=", idle_msg)
+        self.assertNotIn("严禁擅自修改业务代码", idle_msg)
 
     def test_pre_invocation_unknown_session(self):
         payload = {
@@ -126,12 +165,27 @@ class TestAntigravityHooks(unittest.TestCase):
         self.assertEqual(len(res["injectSteps"]), 1)
         msg = res["injectSteps"][0]["ephemeralMessage"]
         self.assertIn("unknown-uuid-9999", msg)
-        self.assertIn("是否主会话: 待定 (Unregistered)", msg)
-        self.assertIn("未注册会话 (Unregistered Session)", msg)
-        self.assertIn("角色定位: [待定 / 初始会话]", msg)
-        self.assertIn("当前会话未在 task-loop 状态机中注册。本项目主治理中枢为", msg)
-        self.assertIn("当前会话严禁执行 /init 初始化或擅自创建专题会话", msg)
+        self.assertIn("身份: 未注册会话 (Unregistered)", msg)
+        self.assertIn("main-thread-uuid-1234", msg)
+        self.assertIn("/swarm", msg)
+        self.assertIn("/run-workflow", msg)
+        self.assertIn("/session-init", msg)
+        self.assertIn("session-memory-workflow", msg)
+        self.assertNotIn("Turn #", msg)
+        self.assertNotIn("严禁执行 /init", msg)
         self.assertNotIn("[Plugin: task-loop | 专题会话约束规则]", msg)
+
+        empty_ws = tempfile.mkdtemp(prefix="test_hooks_empty_")
+        try:
+            empty_res = process_inject_payload({
+                "vendor": "antigravity",
+                "conversationId": "any-uuid-0000",
+                "workspacePaths": [empty_ws],
+                "isTest": True
+            })
+            self.assertEqual(empty_res.get("injectSteps"), [])
+        finally:
+            shutil.rmtree(empty_ws, ignore_errors=True)
 
     def test_pre_tool_use_read_tool(self):
         payload = {
@@ -470,6 +524,118 @@ class TestAntigravityHooks(unittest.TestCase):
             },
         }, env={}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
         self.assertEqual(batch_allow["decision"], "allow")
+
+    def test_coexistence_and_active_task_scoped_gate(self):
+        # 1. Main session direct business code edit -> allow in default mode; deny under TASK_LOOP_STRICT_GATE=1
+        main_payload = {
+            "conversationId": "main-thread-uuid-1234",
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": os.path.join(self.temp_dir, "src", "main_direct.py"), "Content": "# ok"},
+            },
+        }
+        self.assertEqual(
+            process_allowlist_payload(main_payload, env={"TASK_LOOP_ALLOWLIST": ""}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])["decision"],
+            "allow",
+        )
+        self.assertEqual(
+            process_allowlist_payload(main_payload, env={"TASK_LOOP_ALLOWLIST": "", "TASK_LOOP_STRICT_GATE": "1"}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])["decision"],
+            "deny",
+        )
+
+        # 2. Unregistered /swarm, /run-workflow, invoke_subagent worker -> allow in default mode; deny under strict mode
+        swarm_uuid = "33333333-4444-4555-8666-777777777777"
+        for tool_call in [
+            {"name": "write_file", "args": {"Path": os.path.join(self.temp_dir, "src", "swarm_worker.py"), "Content": "# s"}},
+            {"name": "edit_file", "args": {"Path": os.path.join(self.temp_dir, "src", "workflow_step.py")}},
+            {"name": "mcp_agy-fast_fast_apply_edits", "args": {"cwd": self.temp_dir, "edits": [{"path": "src/subagent.py"}]}},
+        ]:
+            worker_payload = {
+                "conversationId": swarm_uuid,
+                "workspacePaths": [self.temp_dir],
+                "cwd": self.temp_dir,
+                "hookEventName": "PreToolUse",
+                "toolCall": tool_call,
+            }
+            self.assertEqual(
+                process_allowlist_payload(worker_payload, env={"TASK_LOOP_ALLOWLIST": ""}, argv=["enforce_allowlist.py"])["decision"],
+                "allow",
+            )
+            self.assertEqual(
+                process_allowlist_payload(worker_payload, env={"TASK_LOOP_ALLOWLIST": "", "TASK_LOOP_STRICT_GATE": "1"}, argv=["enforce_allowlist.py"])["decision"],
+                "deny",
+            )
+
+        # 3. Idle topic without active task -> allow in default mode; deny under strict mode
+        idle_payload = {
+            "conversationId": "idle-topic-uuid-7777",
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {"name": "write_file", "args": {"Path": os.path.join(self.temp_dir, "src", "idle_ok.py"), "Content": "# ok"}},
+        }
+        self.assertEqual(
+            process_allowlist_payload(idle_payload, env={"TASK_LOOP_ALLOWLIST": ""}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])["decision"],
+            "allow",
+        )
+        self.assertEqual(
+            process_allowlist_payload(idle_payload, env={"TASK_LOOP_ALLOWLIST": "", "TASK_LOOP_STRICT_GATE": "1"}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])["decision"],
+            "deny",
+        )
+
+        # 4. Active task claimed via dispatch/*.json -> enforces allowlist strictly
+        dispatch_dir = os.path.join(self.agent_dir, "dispatch")
+        os.makedirs(dispatch_dir, exist_ok=True)
+        with open(os.path.join(dispatch_dir, "run-dispatch-01.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "task_id": "TASK-DISPATCH-01",
+                "target_thread_id": "idle-topic-uuid-7777",
+                "allowlist": ["scripts/dispatch_only/"],
+                "created_at": "2026-12-07T00:00:00Z",
+            }, f, indent=2)
+
+        self.assertEqual(
+            process_allowlist_payload({
+                "conversationId": "idle-topic-uuid-7777",
+                "workspacePaths": [self.temp_dir],
+                "cwd": self.temp_dir,
+                "hookEventName": "PreToolUse",
+                "toolCall": {"name": "write_file", "args": {"Path": os.path.join(self.temp_dir, "scripts", "dispatch_only", "ok.py"), "Content": "# ok"}},
+            }, env={"TASK_LOOP_ALLOWLIST": ""}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])["decision"],
+            "allow",
+        )
+        dispatch_deny = process_allowlist_payload({
+            "conversationId": "idle-topic-uuid-7777",
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {"name": "edit_file", "args": {"Path": os.path.join(self.temp_dir, "src", "out_of_dispatch.py")}},
+        }, env={"TASK_LOOP_ALLOWLIST": ""}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
+        self.assertEqual(dispatch_deny["decision"], "deny")
+        self.assertIn("ALLOWLIST_EXPANSION_REQUEST", dispatch_deny["reason"])
+
+        # 5. Active task via TASK_LOOP_ALLOWLIST on unregistered worker -> enforces allowlist strictly
+        env_allow = process_allowlist_payload({
+            "conversationId": swarm_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {"name": "write_file", "args": {"Path": os.path.join(self.temp_dir, "scripts", "hooks", "worker_ok.py"), "Content": "# ok"}},
+        }, env={"TASK_LOOP_ALLOWLIST": '["scripts/hooks/"]'}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
+        self.assertEqual(env_allow["decision"], "allow")
+
+        env_deny = process_allowlist_payload({
+            "conversationId": swarm_uuid,
+            "workspacePaths": [self.temp_dir],
+            "cwd": self.temp_dir,
+            "hookEventName": "PreToolUse",
+            "toolCall": {"name": "mcp_agy-fast_fast_apply_edits", "args": {"cwd": self.temp_dir, "edits": [{"path": "src/worker_oob.py"}]}},
+        }, env={"TASK_LOOP_ALLOWLIST": '["scripts/hooks/"]'}, argv=["enforce_allowlist.py", "--vendor", "antigravity"])
+        self.assertEqual(env_deny["decision"], "deny")
+        self.assertIn("ALLOWLIST_EXPANSION_REQUEST", env_deny["reason"])
 
 
 if __name__ == "__main__":

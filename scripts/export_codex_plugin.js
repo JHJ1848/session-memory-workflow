@@ -13,10 +13,9 @@ const CANDIDATE_NAME = 'session-memory-workflow';
 const SOURCE_DIRS = [
   'contracts',
   'rules',
-  'skills/task-loop',
+  'skills/session-memory-workflow',
   'skills/discuss',
   'skills/bugfix-dev',
-  'skills/workflow',
   'skills/explore',
   'skills/session-gotcha-extractor',
   'skills/project-memory',
@@ -27,7 +26,6 @@ const SOURCE_DIRS = [
   'skills/init',
   'skills/new-session',
   'skills/rebuild-session',
-  'skills/create-task',
   'skills/session-control',
 ];
 const SOURCE_FILES = [

@@ -31,6 +31,289 @@ import codex_session_provider as codex_session_provider
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
+SEMANTIC_TAG_PRESETS = {
+    "main": "主会话",
+    "hook": "钩子专题",
+    "subagent": "子代理专题",
+    "session_control": "Session",
+    "plugin_spec": "插件专题",
+    "test_spec": "测试专题",
+    "dashboard": "控制面板专题",
+    "blender": "Blender",
+    "application": "Application",
+}
+
+STANDARD_TOPIC_TITLE_RE = re.compile(r"^\[(\d{2}|100)\]-\[([^\[\]]+)\]$")
+
+
+def format_sequence(seq):
+    try:
+        n = int(seq)
+    except (TypeError, ValueError):
+        return "01"
+    if n < 0:
+        return "01"
+    if n < 100:
+        return f"{n:02d}"
+    return str(n)
+
+
+def format_topic_title(seq, tag):
+    clean_tag = str(tag or "").strip() or "专题"
+    return f"[{format_sequence(seq)}]-[{clean_tag}]"
+
+
+def extract_sequence_number(title):
+    if not title or not isinstance(title, str):
+        return None
+    match = STANDARD_TOPIC_TITLE_RE.match(title.strip())
+    if not match:
+        return None
+    if not match.group(2).strip():
+        return None
+    seq = int(match.group(1))
+    return seq if 0 <= seq <= 100 else None
+
+
+def is_standard_topic_title(title):
+    return extract_sequence_number(title) is not None
+
+
+def is_generic_template(title, module_key):
+    """判定标题是否为死模板或无意义通用模板"""
+    if not title or not isinstance(title, str):
+        return True
+    trimmed = title.strip()
+    if not trimmed:
+        return True
+    if "核心功能维护 & 记忆沉淀" in trimmed:
+        return True
+    if "通用开发" in trimmed:
+        return True
+    if trimmed in ("[业务专题]", "[专题]"):
+        return True
+    if module_key and trimmed in (f"[{module_key}专题]", f"[{module_key}]", module_key):
+        return True
+    return False
+
+
+def format_tag_from_key(key):
+    """将 module_key 格式化为标准方括号内的专题 Tag"""
+    if not key:
+        return "专题"
+    if key in SEMANTIC_TAG_PRESETS:
+        return SEMANTIC_TAG_PRESETS[key]
+    return key[0].upper() + key[1:]
+
+
+def _is_active_module_entry(mod):
+    if not isinstance(mod, dict):
+        return False
+    return mod.get("archived") is not True and mod.get("status") not in ("archived", "deleted")
+
+
+def collect_used_sequences(existing_modules=None, extra_used=None):
+    used = set()
+    if extra_used is not None:
+        for item in extra_used:
+            try:
+                n = int(item)
+                if n >= 0:
+                    used.add(n)
+            except (TypeError, ValueError):
+                pass
+    if isinstance(existing_modules, dict):
+        for mod in existing_modules.values():
+            if not _is_active_module_entry(mod):
+                continue
+            seq = extract_sequence_number(mod.get("title") or mod.get("suggested_topic_name"))
+            if seq is not None:
+                used.add(seq)
+    return used
+
+
+def _parse_explicit_sequence(seq_value):
+    if seq_value is None or str(seq_value).strip() == "":
+        return None
+    try:
+        n = int(seq_value)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= 100 else None
+
+
+def allocate_sequence(module_key, existing_modules=None, options=None):
+    opts = {"sequence": options} if isinstance(options, int) and not isinstance(options, bool) else (options or {})
+    used_set = opts.get("used_sequences") if isinstance(opts.get("used_sequences"), set) else None
+    explicit_seq = _parse_explicit_sequence(opts.get("sequence"))
+    if explicit_seq is not None:
+        if used_set is not None:
+            used_set.add(explicit_seq)
+        return explicit_seq
+    if module_key == "main":
+        return 0
+
+    mod = existing_modules.get(module_key) if isinstance(existing_modules, dict) and module_key else None
+    if _is_active_module_entry(mod):
+        sticky_seq = extract_sequence_number(mod.get("title") or mod.get("suggested_topic_name"))
+        if sticky_seq is not None and 1 <= sticky_seq <= 100:
+            if used_set is not None:
+                used_set.add(sticky_seq)
+            return sticky_seq
+
+    used = collect_used_sequences(existing_modules, used_set)
+    for n in range(1, 101):
+        if n not in used:
+            if used_set is not None:
+                used_set.add(n)
+            return n
+    fallback = 101
+    while fallback in used:
+        fallback += 1
+    if used_set is not None:
+        used_set.add(fallback)
+    return fallback
+
+
+def normalize_h1_title(doc_title, module_key, options=None):
+    """清洗并规范化从记忆文档 H1 提取的标题，格式为 [00~100]-[xxx]"""
+    if not doc_title or not isinstance(doc_title, str):
+        return None
+    opts = {"sequence": options} if isinstance(options, int) and not isinstance(options, bool) else (options or {})
+    existing_modules = opts.get("existing_modules") or {}
+    used_set = opts.get("used_sequences") if isinstance(opts.get("used_sequences"), set) else None
+    explicit_seq = _parse_explicit_sequence(opts.get("sequence"))
+
+    cleaned = re.sub(r"^[#\s]+", "", doc_title)
+    cleaned = re.sub(r"^(?:专题)?受控记忆(?:文档)?[:：]\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\[\s*(?:专题)?受控记忆(?:文档)?\s*\]", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\[\s*MEMORY\s*\]", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[#*`]", "", cleaned).strip()
+
+    if module_key:
+        cleaned = re.sub(rf"\s*[\(（]{re.escape(module_key)}[\)）]\s*$", "", cleaned, flags=re.IGNORECASE).strip()
+
+    if not cleaned or is_generic_template(cleaned, module_key):
+        return None
+
+    if module_key == "main":
+        return "[00]-[主会话]"
+
+    sticky_mod = existing_modules.get(module_key) if isinstance(existing_modules, dict) and module_key else None
+    sticky_seq = (
+        extract_sequence_number(sticky_mod.get("title") or sticky_mod.get("suggested_topic_name"))
+        if _is_active_module_entry(sticky_mod)
+        else None
+    )
+    used = collect_used_sequences(existing_modules, used_set)
+
+    # 1. 已有合法 [NN]-[xxx]
+    std_match = re.match(r"^\[(\d{2}|100)\]\s*[-–—]\s*\[([^\[\]]+)\](.*)$", cleaned)
+    if std_match:
+        raw_seq = int(std_match.group(1))
+        inner_tag = std_match.group(2).strip()
+        if not inner_tag or is_generic_template(f"[{inner_tag}]", module_key) or is_generic_template(inner_tag, module_key):
+            return None
+        if explicit_seq is not None:
+            chosen_seq = explicit_seq
+        elif raw_seq not in used or sticky_seq == raw_seq:
+            chosen_seq = raw_seq
+        else:
+            chosen_seq = allocate_sequence(module_key, existing_modules, opts)
+        if used_set is not None:
+            used_set.add(chosen_seq)
+        return format_topic_title(chosen_seq, inner_tag)
+
+    seq = allocate_sequence(module_key, existing_modules, opts)
+
+    # 2. [NN] [xxx] 或 [xxx] yyyy&zzzz
+    seq_bracket_match = re.match(r"^\[(\d{2}|100)\]\s+\[([^\[\]]+)\](.*)$", cleaned)
+    if seq_bracket_match:
+        inner_tag = seq_bracket_match.group(2).strip()
+        if not inner_tag or is_generic_template(f"[{inner_tag}]", module_key) or is_generic_template(inner_tag, module_key):
+            return None
+        raw_seq = int(seq_bracket_match.group(1))
+        chosen_seq = explicit_seq if explicit_seq is not None else (raw_seq if (raw_seq not in used or sticky_seq == raw_seq) else seq)
+        if used_set is not None:
+            used_set.add(chosen_seq)
+        return format_topic_title(chosen_seq, inner_tag)
+
+    bracket_match = re.match(r"^\[([^\[\]]+)\]\s*(.*)$", cleaned)
+    if bracket_match:
+        topic_tag = bracket_match.group(1).strip()
+        if not topic_tag:
+            return None
+        if topic_tag in ("业务专题", "专题"):
+            return format_topic_title(seq, format_tag_from_key(module_key))
+        return format_topic_title(seq, topic_tag)
+
+    # 3. 开头包含 module_key
+    if module_key:
+        mod_match = re.match(rf"^{re.escape(module_key)}(?:\s*[:：\-]|\s+)(.*)$", cleaned, flags=re.IGNORECASE)
+        if mod_match and mod_match.group(1).strip():
+            return format_topic_title(seq, format_tag_from_key(module_key))
+
+    # 4. 无方括号的文本: 若含 & 功能列举，提取域标签；否则保留简洁域标签
+    if "&" in cleaned:
+        return format_topic_title(seq, format_tag_from_key(module_key))
+    colon_stripped = re.sub(r"^(?:专题|主题)\s*[:：]\s*", "", cleaned).strip()
+    final_tag = colon_stripped or format_tag_from_key(module_key)
+    return format_topic_title(seq, final_tag)
+
+
+def resolve_topic_fallback_title(module_key, existing_modules=None, options=None):
+    if module_key == "main":
+        return "[00]-[主会话]"
+    seq = allocate_sequence(module_key, existing_modules, options)
+    tag = SEMANTIC_TAG_PRESETS.get(module_key) or module_key or "业务专题"
+    return format_topic_title(seq, tag)
+
+
+def load_agy_conversation_service(options=None):
+    options = options or {}
+    injected = options.get("conversation_service") or options.get("agy_conversation_service")
+    if injected is not None:
+        return injected
+    for mod_name in ("agy_conversation_service", "providers.agy_conversation_service"):
+        try:
+            mod = __import__(mod_name, fromlist=["*"])
+            if hasattr(mod, "updateConversation") or hasattr(mod, "update_conversation"):
+                return mod
+        except Exception:
+            pass
+    return None
+
+
+def is_title_sync_enabled(options=None):
+    options = options or {}
+    return bool(
+        options.get("sync_titles") is True
+        or options.get("syncTitles") is True
+        or os.environ.get("TASK_LOOP_SYNC_TITLES") == "1"
+    )
+
+
+def sync_conversation_title(session_id, title, options=None):
+    options = options or {}
+    if not is_title_sync_enabled(options) or options.get("dry_run") or options.get("dryRun"):
+        return False
+    if not session_id or not title:
+        return False
+    vendor = state_store.normalize_vendor(options.get("vendor"))
+    if vendor and vendor != "antigravity":
+        return False
+    svc = load_agy_conversation_service(options)
+    if svc is None:
+        return False
+    try:
+        fn = getattr(svc, "updateConversation", None) or getattr(svc, "update_conversation", None)
+        if callable(fn):
+            fn(session_id, {"title": title})
+            return True
+    except Exception:
+        return False
+    return False
+
 
 def is_session_memory_workflow():
     manifest = PLUGIN_ROOT / ".codex-plugin" / "plugin.json"
@@ -74,7 +357,7 @@ def normalize_path(p):
     return p.replace("\\", "/") if p else ""
 
 
-def parse_memory_doc(doc_path, ws_root, *, dry_run=False, topic_title=None):
+def parse_memory_doc(doc_path, ws_root, *, dry_run=False, topic_title=None, existing_modules=None, sequence=None, used_sequences=None):
     full_path = doc_path if os.path.isabs(doc_path) else os.path.join(ws_root, doc_path)
     exists = os.path.exists(full_path)
     if not exists and not dry_run:
@@ -91,19 +374,20 @@ def parse_memory_doc(doc_path, ws_root, *, dry_run=False, topic_title=None):
     else:
         content = ""
 
-    # 1. 提炼标题
-    title = ""
+    # 1. 提炼并规范化标题为 [00~100]-[xxx]
+    h1_raw = ""
     title_match = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
     if title_match:
-        raw_t = re.sub(r"^专题受控记忆[:：]\s*", "", title_match.group(1))
-        clean_t = re.sub(r"\[.*?受控记忆.*?\]", "", raw_t)
-        title = re.sub(r"[#\*`]", "", clean_t).strip()
-    if not title:
-        title = f"{base_name}专题"
+        h1_raw = title_match.group(1).strip()
 
-    standardized_title = title
-    if not re.match(r"^\[.+\]\s+.+\s+&\s+.+$", title):
-        standardized_title = f"[{base_name}专题] 核心功能维护 & 记忆沉淀"
+    seq_opts = {
+        "existing_modules": existing_modules or {},
+        "sequence": sequence,
+        "used_sequences": used_sequences,
+    }
+    standardized_title = normalize_h1_title(h1_raw, base_name, seq_opts) if h1_raw else None
+    if not standardized_title:
+        standardized_title = resolve_topic_fallback_title(base_name, existing_modules, seq_opts)
 
     # 2. 提炼物理白名单
     allowlist = ""
@@ -403,7 +687,16 @@ def create_topic_memory_doc(module_key, topic_title=None, options=None):
         assert_project_memory_doc(ws_root, module_key, rel_path)
         return {"doc_path": doc_path, "rel_path": rel_path}
 
-    clean_title = topic_title or f"[{module_key}专题] 核心功能维护 & 记忆沉淀"
+    vendor = detect_topic_vendor(os.environ, options.get("vendor"))
+    existing_modules = options.get("existing_modules")
+    if existing_modules is None and vendor:
+        existing_modules = load_sessions_state(ws_root, vendor).get("modules") or {}
+    seq_opts = {
+        "existing_modules": existing_modules or {},
+        "sequence": options.get("sequence"),
+        "used_sequences": options.get("used_sequences"),
+    }
+    clean_title = (normalize_h1_title(topic_title, module_key, seq_opts) if topic_title else None) or resolve_topic_fallback_title(module_key, existing_modules, seq_opts)
     if uses_managed_topic_memory(ws_root, options):
         checked_topic_doc_path(ws_root, module_key, rel_path)
         if os.path.exists(doc_path):
@@ -553,8 +846,23 @@ def bind_current_session(module_key, topic_title=None, session_id=None, ws_root=
     doc_path = find_existing_topic_memory_doc(ws_root, module_key, options.get("doc_path"), stored_doc_path, default_path)
     default_full_path = os.path.normcase(os.path.abspath(os.path.join(ws_root, default_path)))
     if not options.get("dry_run") and (not doc_path or (vendor != "codex" and os.path.normcase(doc_path) == default_full_path)):
-        create_topic_memory_doc(module_key, topic_title, {"ws_root": ws_root, "force": options.get("force"), "vendor": vendor})
-    meta = parse_memory_doc(doc_path or default_path, ws_root, dry_run=options.get("dry_run"), topic_title=topic_title)
+        create_topic_memory_doc(module_key, topic_title, {
+            "ws_root": ws_root,
+            "force": options.get("force"),
+            "vendor": vendor,
+            "existing_modules": stored_modules,
+            "sequence": options.get("sequence"),
+            "used_sequences": options.get("used_sequences"),
+        })
+    meta = parse_memory_doc(
+        doc_path or default_path,
+        ws_root,
+        dry_run=options.get("dry_run"),
+        topic_title=topic_title,
+        existing_modules=stored_modules,
+        sequence=options.get("sequence"),
+        used_sequences=options.get("used_sequences"),
+    )
 
     if options.get("dry_run"):
         return {
@@ -615,6 +923,7 @@ def bind_current_session(module_key, topic_title=None, session_id=None, ws_root=
     if is_main:
         state["main_thread_id"] = session_id
     save_sessions_state(state, ws_root, vendor)
+    sync_conversation_title(session_id, meta["title"], {**options, "vendor": vendor})
 
     return {
         "status": "BOUND",
@@ -649,7 +958,15 @@ def provision_single_doc(doc_path, ws_root, options=None, *, new_module_key=None
         doc_path = find_existing_topic_memory_doc(ws_root, new_module_key, stored_doc_path, default_path)
         needs_memory_doc = not doc_path
         doc_path = doc_path or default_path
-    meta = parse_memory_doc(doc_path, ws_root, dry_run=options.get("dry_run") or needs_memory_doc, topic_title=options.get("topic_title"))
+    meta = parse_memory_doc(
+        doc_path,
+        ws_root,
+        dry_run=options.get("dry_run") or needs_memory_doc,
+        topic_title=options.get("topic_title"),
+        existing_modules=state.get("modules"),
+        sequence=options.get("sequence"),
+        used_sequences=options.get("used_sequences"),
+    )
     existing_module = (state.get("modules") or {}).get(meta["module_key"])
 
     if is_reusable_module(vendor, existing_module) and not options.get("force"):
@@ -676,8 +993,21 @@ def provision_single_doc(doc_path, ws_root, options=None, *, new_module_key=None
                              and os.path.normcase(os.path.abspath(os.path.join(ws_root, default_path)))
                              == os.path.normcase(os.path.abspath(os.path.join(ws_root, doc_path))))
     if needs_memory_doc or force_legacy_template:
-        create_topic_memory_doc(new_module_key, options.get("topic_title"), {"ws_root": ws_root, "force": options.get("force"), "vendor": vendor})
-        meta = parse_memory_doc(doc_path, ws_root)
+        create_topic_memory_doc(new_module_key, options.get("topic_title"), {
+            "ws_root": ws_root,
+            "force": options.get("force"),
+            "vendor": vendor,
+            "existing_modules": state.get("modules"),
+            "sequence": options.get("sequence"),
+            "used_sequences": options.get("used_sequences"),
+        })
+        meta = parse_memory_doc(
+            doc_path,
+            ws_root,
+            existing_modules=state.get("modules"),
+            sequence=options.get("sequence"),
+            used_sequences=options.get("used_sequences"),
+        )
 
     new_id = spawn_root_conversation(meta["title"], meta["initialPrompt"], ws_root, {
         **options,
@@ -745,6 +1075,7 @@ def provision_single_doc(doc_path, ws_root, options=None, *, new_module_key=None
     if is_main:
         state["main_thread_id"] = new_id["id"]
     save_sessions_state(state, ws_root, vendor)
+    sync_conversation_title(new_id["id"], meta["title"], {**options, "vendor": vendor})
 
     return {
         "status": "CREATED",
@@ -764,19 +1095,27 @@ def survey_memory_docs_status(ws_root, options=None):
     existing_modules = state.get("modules") or {}
 
     all_docs = []
+    used_sequences = collect_used_sequences(existing_modules)
     if os.path.exists(memory_dir):
-        files = [f for f in os.listdir(memory_dir) if f.endswith(".md")]
+        files = sorted(f for f in os.listdir(memory_dir) if f.endswith(".md"))
         for f in files:
             key = os.path.splitext(f)[0]
+            rel_doc_path = normalize_path(os.path.join("docs", "memory", f))
             mod = existing_modules.get(key)
             is_bound = is_reusable_module(vendor, mod)
             lifecycle_status = (mod.get("lifecycle_status") if isinstance(mod, dict) else None) or (state_store.SESSION_STATUS["BOUND"] if is_bound else state_store.SESSION_STATUS["PENDING_CREATION"])
+            resolved_title = mod.get("title") if isinstance(mod, dict) and is_standard_topic_title(mod.get("title")) else None
+            if not resolved_title:
+                try:
+                    resolved_title = parse_memory_doc(rel_doc_path, ws_root, existing_modules=existing_modules, used_sequences=used_sequences)["title"]
+                except Exception:
+                    resolved_title = resolve_topic_fallback_title(key, existing_modules, {"used_sequences": used_sequences})
             all_docs.append({
                 "module_key": key,
                 "vendor": vendor,
-                "memory_doc": normalize_path(os.path.join("docs", "memory", f)),
+                "memory_doc": rel_doc_path,
                 "session_id": mod.get("session_id") if mod else None,
-                "title": mod.get("title") if mod else f"[{key}专题] 核心功能维护 & 记忆沉淀",
+                "title": mod.get("title") if (is_bound and mod and mod.get("title")) else resolved_title,
                 "lifecycle_status": lifecycle_status,
                 "status": lifecycle_status,
                 "is_aligned": is_bound,
@@ -805,9 +1144,11 @@ def provision_all_missing(ws_root, options=None):
             "message": "所有受控记忆文档 (docs/memory/*.md) 均已存在对应的专题会话，无缺失项。"
         }
 
+    vendor_for_seq = detect_topic_vendor(os.environ, options.get("vendor")) or "antigravity"
+    used_sequences = collect_used_sequences(load_sessions_state(ws_root, vendor_for_seq).get("modules"))
     results = []
     for item in missing:
-        res = provision_single_doc(item["memory_doc"], ws_root, options)
+        res = provision_single_doc(item["memory_doc"], ws_root, {**options, "used_sequences": used_sequences})
         results.append(res)
 
     return {
@@ -864,6 +1205,8 @@ def main():
 
     create_new_topic_key = None
     custom_title = None
+    explicit_sequence = None
+    sync_titles = "--sync-titles" in args
     if "--create-topic" in args:
         idx = args.index("--create-topic")
         if idx + 1 < len(args):
@@ -872,6 +1215,10 @@ def main():
         idx = args.index("--topic-title")
         if idx + 1 < len(args):
             custom_title = args[idx + 1]
+    if "--sequence" in args:
+        idx = args.index("--sequence")
+        if idx + 1 < len(args):
+            explicit_sequence = args[idx + 1]
 
     target_doc = None
     if "--doc" in args:
@@ -911,6 +1258,8 @@ def main():
                 "vendor": vendor,
                 "doc_path": None if create_new_topic_key else target_doc,
                 "id_kind": bind_id_kind,
+                "sequence": explicit_sequence,
+                "sync_titles": sync_titles,
             })
             print(f"状态: [{res['status']}]")
             print(f"专题标题: {res['title']}")
@@ -927,7 +1276,7 @@ def main():
             print(f"自定义标题: {custom_title}")
         print("-" * 80)
         try:
-            res = create_topic_and_session(create_new_topic_key, custom_title, ws_root, {"dry_run": dry_run, "force": force, "vendor": vendor})
+            res = create_topic_and_session(create_new_topic_key, custom_title, ws_root, {"dry_run": dry_run, "force": force, "vendor": vendor, "sequence": explicit_sequence, "sync_titles": sync_titles})
             print(f"状态: [{res['status']}]")
             print(f"专题标题: {res['title']}")
             print(f"记忆文档: {res['memory_doc']}")
@@ -942,7 +1291,14 @@ def main():
         print(f"目标受控记忆: {target_doc}")
         print("-" * 80)
         try:
-            res = provision_single_doc(target_doc, ws_root, {"dry_run": dry_run, "force": force, "vendor": vendor, "topic_title": custom_title})
+            res = provision_single_doc(target_doc, ws_root, {
+                "dry_run": dry_run,
+                "force": force,
+                "vendor": vendor,
+                "topic_title": custom_title,
+                "sequence": explicit_sequence,
+                "sync_titles": sync_titles,
+            })
             print(f"状态: [{res['status']}]")
             print(f"模块 Key: {res['module_key']}")
             print(f"专题标题: {res['title']}")
@@ -955,7 +1311,7 @@ def main():
     elif batch_all:
         print("模式: [全量补齐模式] 为所有未建物理会话的记忆文档批量创建会话")
         print("-" * 80)
-        res = provision_all_missing(ws_root, {"dry_run": dry_run, "force": force, "vendor": vendor})
+        res = provision_all_missing(ws_root, {"dry_run": dry_run, "force": force, "vendor": vendor, "sync_titles": sync_titles})
         print(res["message"])
         for idx, r in enumerate(res.get("results", [])):
             print(f"\n[{idx + 1}] 模块: {r['module_key']}")

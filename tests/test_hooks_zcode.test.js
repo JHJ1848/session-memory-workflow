@@ -88,7 +88,7 @@ function testGateDenyShape() {
         session_id: 'sess_gate1',
         hook_event_name: 'PreToolUse',
         tool_name: 'Edit',
-        tool_input: { file_path: path.join(ws, 'README.md') },
+        tool_input: { file_path: path.join(ws, 'config', 'secret.json') },
         cwd: ws
       };
       const out = gateAdapter.processPayload(denyPayload, {});
@@ -107,11 +107,19 @@ function testGateDenyShape() {
       const allowOut = gateAdapter.processPayload(allowPayload, {});
       assert.deepStrictEqual(allowOut, {});
 
-      const unregisteredOut = gateAdapter.processPayload({
+      // Active TASK_LOOP_ALLOWLIST allows in-allowlist write even for unregistered worker in default mode,
+      // while TASK_LOOP_STRICT_GATE=1 denies unregistered writes unconditionally.
+      const unregisteredInAllowOut = gateAdapter.processPayload({
         ...allowPayload,
         session_id: 'sess_unregistered',
       }, {});
-      assert.strictEqual(unregisteredOut.hookSpecificOutput.permissionDecision, 'deny');
+      assert.deepStrictEqual(unregisteredInAllowOut, {});
+
+      const unregisteredStrictOut = gateAdapter.processPayload({
+        ...allowPayload,
+        session_id: 'sess_unregistered',
+      }, { TASK_LOOP_STRICT_GATE: '1' });
+      assert.strictEqual(unregisteredStrictOut.hookSpecificOutput.permissionDecision, 'deny');
 
       // Non-write tools pass silently regardless of path
       const readPayload = Object.assign({}, denyPayload, {

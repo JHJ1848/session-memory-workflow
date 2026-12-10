@@ -4,9 +4,9 @@
 
 ## 一、主会话定位与三核心能力（Main Session Role & Capabilities）
 
-### 1. 角色与灵活职责
-* **控制面核心与文档主理 (Control Plane & Docs Stewardship)**：主会话（Main Session）是任务编排、需求初加工与边界划定的中枢。**允许并且提倡主会话直接执行 `docs/`（含 `docs/MEMORY.md`、`docs/memory/*.md` 等）、`MEMORY.md`、`README.md`、`AGENTS.md`、`references/` 等文档与记忆相关的编辑操作**，以保持全局上下文高保真度，避免跨会话转手改文档造成的上下文失真；同时**严禁主会话直接编写或修改模块业务代码**。
-* **下层专题职责协同**：下层的各个专题会话（Topic Sessions）负责**独立的模块业务代码开发**以及**协助局部 `docs` 文档编辑**，并支持人类用户直接进入专题会话进行独立交互与开发。
+### 1. 角色与灵活编排
+* **控制面核心、文档主理与按需专题派单 (Control Plane, Docs Stewardship & Adaptive Delegation)**：主会话（Main Session）是需求初加工、编排分流与边界划定的中枢。**允许并且提倡主会话直接执行 `docs/`（含 `docs/MEMORY.md`、`docs/memory/*.md` 等）、`MEMORY.md`、`README.md`、`AGENTS.md`、`references/` 等文档与记忆编辑操作**，以保持全局上下文高保真度。在开发实施阶段，按任务规模与持续性选择最合适的编排方式：简单直改与单域排查可直接处理或交由 `explore` / `bugfix-dev`；并行扇出或流水线推荐 `/run-workflow`；多角色团队协作或沙箱隔离推荐 `/swarm` 或 `invoke_subagent`；**当需要长期领域沉淀、跨轮次 KV Cache 或跨宿主持久化协作时，按本契约将任务派发给长期专题会话（Topic Session，命名示例 `[01]-[xxx]`）**。
+* **专题会话职责协同**：长期专题会话负责所属长期领域的演进开发、自测与专题记忆沉淀，并协助局部 `docs` 文档编辑，支持人类用户直接进入专题会话交互。
 
 ### 2. 主会话核心编排与裁决能力
 1. **需求初加工与定界（Intake & Pruning）**：
@@ -30,7 +30,7 @@
     "layer": "L1 (Top Layer)",
     "role": "Main Session (全局中枢 / 治理与文档主理中枢)",
     "lifecycle_nature": "常驻顶层根会话 (nestingDepth: 0)",
-    "core_responsibilities": "用户意图初加工、信息广域收集、架构只读诊断 (EXPLORE)、决策推演、任务编排派单与质检门禁验收；允许并提倡直接主理 docs/ 与 MEMORY.md 等文档操作以防止上下文失真，严禁自身编写模块业务代码 (WORK) 或派遣 Worker 子代理。",
+    "core_responsibilities": "用户意图初加工、信息广域收集、只读诊断 (EXPLORE)、文档主理，按任务规模与持续性建议最合适的编排方式（直接处理 / /run-workflow / /swarm / 长期专题会话），并在跨专题派单时执行边界划定与质检门禁验收。",
     "model_selection_policy": "选用大上下文、高统筹规划与强决策推理模型；思考深度由 Agent 结合决策复杂度自决 (Autonomous Determination)，杜绝硬编码型号。"
   },
   {
@@ -43,7 +43,7 @@
   {
     "layer": "L3 (Bottom Layer)",
     "role": "Subagent / Worker (临时子代理 / 任务执行沙箱)",
-    "lifecycle_nature": "由 L2 专题会话承接任务后按需拉起，单任务完成即时销毁 (Ephemeral Sandbox)",
+    "lifecycle_nature": "由主会话或专题会话按需通过 /run-workflow、/swarm 或 invoke_subagent 拉起，单任务完成即时销毁 (Ephemeral Sandbox)",
     "core_responsibilities": "受限极窄物理白名单、上下文依赖少的单一子任务（如并发检索、隔离验证、辅助生成）。任务繁多或强隔离时按需派遣；简单任务由中层自身直接闭环。",
     "model_selection_policy": "强制选用高性价比、轻量敏捷、高吞吐模型；思考深度精炼，兼顾执行速度与资源效率，由 Agent 结合子任务目标自决，杜绝硬编码型号。"
   }
@@ -579,32 +579,32 @@ flowchart TD
   {
     "physical_path_pattern": "scripts/hooks/*, hooks.json, hooks/*.json, .agents/hooks.json",
     "statutory_topic": "hook",
-    "topic_name": "[钩子专题] 生命周期 & 安全门禁",
+    "topic_name": "[01]-[钩子专题]",
     "scope_description": "PreInvocation 瞬态上下文注入、PreToolUse 物理白名单门禁、生命周期拦截与安全防护。"
   },
   {
     "physical_path_pattern": "scripts/providers/*, scripts/inspect_*, scripts/query_task_loop_state.*, references/sdk/*",
     "statutory_topic": "session_control",
-    "topic_name": "[会话专题] 控制SDK & 日志反向内省",
+    "topic_name": "[02]-[会话专题]",
     "scope_description": "跨厂商会话 SDK 原语、会话日志内省、状态机查询 CLI、多厂商分区持久化与会话拓扑维护。"
   },
   {
     "physical_path_pattern": "scripts/subagent_*, docs/memory/subagent.md",
     "statutory_topic": "subagent",
-    "topic_name": "[子代理专题] 原生子代理 & 模版治理",
+    "topic_name": "[03]-[子代理专题]",
     "scope_description": "Google Antigravity 原生子代理编排、动态模板治理、Workspace 隔离模式与原生兜底工作流。"
   },
   {
     "physical_path_pattern": "scripts/install_*, plugin.json, rules/*",
     "statutory_topic": "plugin_spec",
-    "topic_name": "[插件规范专题] 扩展规范 & 安装器",
+    "topic_name": "[04]-[插件规范专题]",
     "scope_description": "Antigravity Plugin 打包规范、多端安装器、Marketplace 发布与新项目自举规范。"
   },
   {
     "physical_path_pattern": "新业务功能源码 (如 src/business/*, routes/*, models/*)",
     "statutory_topic": "新业务专题 (New Topic)",
-    "topic_name": "[业务专题] 核心功能1 & 核心功能2",
-    "scope_description": "独立全新业务需求，严禁塞入底层基础设施专题，强制通过 /new-session 建立独立物理实体会话。"
+    "topic_name": "[05]-[xxx]",
+    "scope_description": "独立全新业务需求，需要长期领域沉淀时通过 /new-session 建立独立物理实体会话（统一采用 [序号]-[xxx] 命名）。"
   }
 ]
 ```

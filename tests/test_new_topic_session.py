@@ -37,7 +37,7 @@ class TestNewTopicSessionSkill(unittest.TestCase):
 """)
         meta = parse_memory_doc(sample_doc, self.tmp_ws)
         self.assertEqual(meta["module_key"], "sample_topic")
-        self.assertEqual(meta["title"], "[sample_topic专题] 核心功能维护 & 记忆沉淀")
+        self.assertEqual(meta["title"], "[01]-[样本功能专题]")
         self.assertIn("src/sample/**/*", meta["allowlist"])
 
     def test_create_topic_memory_doc(self):
@@ -45,15 +45,19 @@ class TestNewTopicSessionSkill(unittest.TestCase):
         self.assertTrue(os.path.exists(created["doc_path"]))
         with open(created["doc_path"], "r", encoding="utf-8") as f:
             content = f.read()
-            self.assertIn("# [专题受控记忆] Brand New Topic (brand_new)", content)
+            self.assertIn("# [专题受控记忆] [01]-[Brand New Topic] (brand_new)", content)
 
     def test_provision_single_doc_dry_run(self):
         sample_doc = os.path.join(self.tmp_memory_dir, "sample_topic.md")
         with open(sample_doc, "w", encoding="utf-8") as f:
-            f.write("# Sample")
+            f.write("# [受控记忆] [样本] A & B")
         res = provision_single_doc(sample_doc, self.tmp_ws, {"dry_run": True})
         self.assertEqual(res["status"], "DRY_RUN")
         self.assertEqual(res["module_key"], "sample_topic")
+        self.assertEqual(res["title"], "[01]-[样本]")
+
+        res_seq = provision_single_doc(sample_doc, self.tmp_ws, {"dry_run": True, "sequence": 100})
+        self.assertEqual(res_seq["title"], "[100]-[样本]")
 
     def test_provision_all_missing_dry_run(self):
         doc1 = os.path.join(self.tmp_memory_dir, "doc1.md")
@@ -64,6 +68,7 @@ class TestNewTopicSessionSkill(unittest.TestCase):
             f.write("# Doc 2")
         res = provision_all_missing(self.tmp_ws, {"dry_run": True})
         self.assertEqual(res["count"], 2)
+        self.assertEqual([r["title"] for r in res["results"]], ["[01]-[Doc 1]", "[02]-[Doc 2]"])
 
     def test_survey_memory_docs_status(self):
         from scripts.new_topic_session import survey_memory_docs_status
@@ -74,6 +79,26 @@ class TestNewTopicSessionSkill(unittest.TestCase):
         self.assertEqual(len(survey["all_docs"]), 1)
         self.assertEqual(len(survey["missing"]), 1)
         self.assertEqual(len(survey["aligned"]), 0)
+        self.assertEqual(survey["all_docs"][0]["title"], "[01]-[Doc 1]")
+
+    def test_bind_current_session_sequence_and_sync(self):
+        sample_doc = os.path.join(self.tmp_memory_dir, "sample_topic.md")
+        with open(sample_doc, "w", encoding="utf-8") as f:
+            f.write("# [专题受控记忆] 样本功能专题 (sample_topic)\n")
+        synced = []
+        class MockConvService:
+            def updateConversation(self, sid, patch):
+                synced.append((sid, patch))
+        bound = session_module.bind_current_session(
+            "sample_topic",
+            None,
+            "11111111-1111-1111-1111-111111111111",
+            self.tmp_ws,
+            {"vendor": "antigravity", "sequence": 12, "sync_titles": True, "conversation_service": MockConvService()},
+        )
+        self.assertEqual(bound["status"], "BOUND")
+        self.assertEqual(bound["title"], "[12]-[样本功能专题]")
+        self.assertEqual(synced, [("11111111-1111-1111-1111-111111111111", {"title": "[12]-[样本功能专题]"})])
 
     def test_codex_spawn_emits_template_only(self):
         previous = os.environ.get("CODEX_THREAD_ID")

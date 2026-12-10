@@ -1,6 +1,6 @@
-# Task Loop (`task-loop`)
+# Session Memory Workflow / Task Loop（`SMW` / 包名兼容: `task-loop`）
 
-Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话识别、专题派单和受控交付。Codex 从 `v1.7.0-rc.1` 起在同一插件中提供会话编排、项目记忆和开发工作流。现有 `task-loop@task-loop` 可原位升级。`session-memory-workflow` 另供隔离实验导出。[Codex 安装与更新](#4-openai-codex-插件集成)
+**Session Memory Workflow（简称 `SMW`，对外安装包名保留 `task-loop` 原位升级兼容）**在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话识别、多模式协同编排、六大生命周期控制与项目受控记忆闭环。总入口 Skill 与规范说明书同步维护于根 [`SKILL.md`](SKILL.md)（`name: session-memory-workflow`）及 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。Codex 从 `v1.7.0-rc.1` 起在同一插件中提供会话编排、项目记忆和开发工作流；`session-memory-workflow` 另供隔离实验导出。[Codex 安装与更新](#4-openai-codex-插件集成)
 
 ## 设计架构
 
@@ -11,7 +11,7 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
 - **Codex 宿主**提供会话操作。`create_thread` 创建会话，`send_message_to_thread` 向已有长期专题派单，`wait_threads` 获取结果。一个 `UserPromptSubmit` Hook 核对会话登记，按条件提供 Main 派单提示和长会话健康提醒。
 - **会话入口**由 `session-init` 注册主会话并对齐专题，旧 `init` 保留兼容入口。`new-session` 先查现有可续接绑定。Codex 以宿主返回的正式 `threadId` 落绑定，排队回执继续等待正式 ID。
 - **Codex 会话重建**使用 `rebuild-session`，根据旧转录与项目记忆交接，创建同名会话。验证新绑定后归档旧会话。初始化的主会话统一命名为 `[Main] <项目显示名>`。
-- **独立任务**由 `create-task` 定界。用户可以在当前会话开任务，也可以明确要求向已有长期专题派单。每项任务有单独的上下文、目标、文件白名单和验收条件。专题负责实施和回传，主会话负责核验。默认用宿主发信协作，文件调度模式可另行启用队列与租约。
+- **编排与独立任务**由 `session-memory-workflow`（整合原 `workflow`、`task-loop`、`create-task`）统一承载。按任务规模与持续性选择最合适的方式：简单直改与单域排查可直接处理或交由 `explore` / `bugfix-dev`（短讨论用 `discuss`）；并行扇出或阶段流水线推荐原生 `/run-workflow`；多角色协作或隔离沙箱推荐 `/swarm` 或 `invoke_subagent`；需要长期领域沉淀与跨轮次 KV Cache 时，复用或创建长期专题物理会话（命名示例 `[01]-[xxx]`），在需要独立开任务或向已有专题派单时按 `skills/session-memory-workflow/references/dispatch-runtime.md` 定界（明确 `EXPLORE` / `WORK`、文件白名单与验收条件），默认用宿主轻量发信协作，也可按需启用文件状态机队列与租约。
 
 ### 项目记忆与数据归属
 
@@ -19,14 +19,14 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
 - **两个数据源**各有明确职责。`.agents/task-loop/sessions.json` 按宿主保存 `main_thread_id`、模块与会话绑定。`docs/MEMORY.md`、`docs/memory/` 和 `docs/change/` 存储主索引、专题知识和历史变更。记忆临时材料位于 `.agents/project-memory/`。
 - **接入契约**使用 `module_key` 和项目相对路径 `memory_doc`。已有文档可直接复用。已通过 `memory-init` 接入受控框架的 Codex 项目，在缺文档时使用 `project-memory.js provision` 建档。旧项目升级后沿用已有绑定与记忆。`--dry-run` 只预览。记忆运行时要求 Node.js 20+，会话脚本保留 Node.js 和 Python 入口。
 
-合并源码提供会话编排、项目记忆、`workflow` 路由、`bugfix-dev` 开发与修复、`explore` 只读探索，以及 `session-gotcha-extractor` 经验提炼。[合并与接入契约](references/session-memory-workflow-migration.md) · [派单协议](references/dispatch-contract.md) · [Codex 宿主适配](references/sdk/codex.md)
+合并源码提供 **15 个整合技能**：`SMW` 总入口 [`session-memory-workflow`](skills/session-memory-workflow/SKILL.md)（与根总说明书 [`SKILL.md`](SKILL.md) 双向互引）、会话管理（[`session-init`](skills/session-init/SKILL.md)、[`init`](skills/init/SKILL.md)、[`new-session`](skills/new-session/SKILL.md)、[`rebuild-session`](skills/rebuild-session/SKILL.md)、[`session-control`](skills/session-control/SKILL.md)）、执行与协同（[`explore`](skills/explore/SKILL.md)、[`bugfix-dev`](skills/bugfix-dev/SKILL.md)、[`discuss`](skills/discuss/SKILL.md)、[`subagent`](skills/subagent/SKILL.md)）、项目记忆闭环（[`project-memory`](skills/project-memory/SKILL.md)、[`memory-init`](skills/memory-init/SKILL.md)、[`memory-get`](skills/memory-get/SKILL.md)、[`memory-put`](skills/memory-put/SKILL.md)、[`session-gotcha-extractor`](skills/session-gotcha-extractor/SKILL.md)）。[合并与接入契约](references/session-memory-workflow-migration.md) · [派单协议](references/dispatch-contract.md) · [Codex 宿主适配](references/sdk/codex.md) · [项目规则与记忆](docs/MEMORY.md)
 
 ---
 
 ## [Core Features] 核心特性
 
 - **多厂商环境感知（Vendor-Agnostic）**：自动扫描并解析当前项目的历史 Agent 会话（AGY / ZCode / Codex / Claude），提取交互元数据与上下文。
-- **智能打标与专题会话路由（Auto-Tagging & Routing）**：主会话 AI 结合工程架构对各个专题会话进行语义化分类与标签化（`tags` / `module_key`），构建项目专题拓扑；主会话负责直接主理 `docs/` 与记忆文档防失真，并通过 sidebus 派单至专题会话独立开发业务代码，由专题会话按需拉起 subagents 实施落地。
+- **多模式编排与专题路由（Adaptive Orchestration & Routing）**：按任务规模与持续性自由选型——简单直改与文档维护就地闭环，并行流水线优先 `/run-workflow`，多角色协作优先 `/swarm` 或 `invoke_subagent`，长期领域演进则交由长期专题物理会话（`[01]-[xxx]`）沉淀上下文并经由 sidebus 协同交付。
 - **1 / 2 / 3 复杂度分级调度（Complexity Tiering）**：
   - **Level 1（简单）**：单点 Bugfix / 单文件修改，直发单线程极速闭环。
   - **Level 2（标准）**：模块内功能开发与重构，边界约束内自测与专题记忆回写。
@@ -37,7 +37,7 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
 
 ## [Session Mechanics] 插件操作会话的基础原理与跨平台底层架构
 
-`SessionProvider` 为不同宿主提供统一的会话操作接口。各宿主仍使用自己的原生通信和 Hook 协议，例如 Codex 的 `UserPromptSubmit`，以及 Antigravity 的 `PreInvocation` 和 `PreToolUse`。
+`SessionProvider` 为不同宿主提供统一的会话操作接口，并与根说明书 [`SKILL.md`](SKILL.md) 及 [`skills/session-control/SKILL.md`](skills/session-control/SKILL.md) 保持能力注册双向同步。各宿主仍使用自己的原生通信和 Hook 协议，例如 Codex 的 `UserPromptSubmit`，以及 Antigravity 的 `PreInvocation` 和 `PreToolUse`。
 
 ### 1. Google Antigravity (AGY)：原生 Built-in 工具 + `agentapi` Sidebus RPC + 磁盘物理直通
 与 Claude Code Desktop（内置 `ccd_session*` MCP）和 Codex（内置 `codex_app` MCP）不同，**AGY 不通过 MCP 暴露会话管理**，而是采用三层组合原语（经 AGY 官方内置 `antigravity_guide`、`automation`、`agy-customizations/docs/hooks.md` 及 `agentapi` CLI 实测证实）：
@@ -45,11 +45,12 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
   - `send_message(Recipient, Message)`：通过 Language Server Sidebus 向目标会话或子代理投递消息（UI 渲染为 `Message from Root Agent` 折叠卡），并触发宿主原生的 **Reactive Wakeup（响应式唤醒）**——发信方无需轮询，收到回信或后台任务完成时由系统事件驱动自动恢复执行。
   - `invoke_subagent` / `define_subagent` / `manage_subagents(list|kill|kill_all)`：在当前会话内动态定义、拉起、监控与销毁树状子代理沙箱。
   - `schedule(DurationSeconds, TimerCondition)`：挂载事件驱动定时器（当 `TimerCondition` 命中目标会话回信时自动提前取消定时器并唤醒）。
-* **L2 本地守护进程 CLI (`~/.gemini/antigravity/bin/agentapi.bat`)**：
-  - 底层直连宿主本地 Connect RPC (`ANTIGRAVITY_LS_ADDRESS` / `LanguageServerService`)，提供三大顶层根会话控制命令：
+* **L2 本地守护进程 CLI (`~/.gemini/antigravity/bin/agentapi.bat`) 与官方 `ConversationService` Connect HTTP+JSON (`scripts/manage_agy_conversation.{js,py}`)**：
+  - `agentapi` CLI 直连宿主本地 Connect RPC (`ANTIGRAVITY_LS_ADDRESS` / `LanguageServerService`)，提供三大顶层根会话控制命令：
     - `agentapi new-conversation [--model=<flash_lite|flash|pro>] [--title=<title>] -- <prompt>`：净化父级环境变量后创建 `nestingDepth: 0` 的独立顶层物理根会话（常驻 IDE 左侧列表）；
     - `agentapi send-message [--title=<title>] <recipient_id> <content>`：强制物理唤醒处于休眠态的顶层专题会话进入大模型推理；
     - `agentapi get-conversation-metadata <conversation_id>`：通过 RPC 实时校验会话存在性与工作区绑定。
+  - 官方本地 `ConversationService` Connect HTTP+JSON（`/product.v1.ConversationService/<Method>`，封装于 `scripts/providers/agy_conversation_service.{js,py}` 与 `scripts/manage_agy_conversation.{js,py}`）：提供 `CreateConversation`（支持显式 `projectId` 与省略 `prompt` 创建空闲会话）、`ListConversations`、`GetConversation`、`UpdateConversation`（实时修改侧边栏 `title` / `archived` / `pinned` / `starred` / `tags` / `conversationGroupId`）与 `DeleteConversation`，并配合 `ForkConversation`（`branch-session`）实现完整历史步骤无感分叉。
 * **L3 物理文件系统直通与生命周期 Hooks**：
   - **4 维物理状态探针与转录内省**：直接读取 `~/.gemini/antigravity/presence/<id>.lock`（在场锁）与 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`（全量推理步骤、Thinking 思考链与 Tool Calls），结合 `conversation://<id>` 协议实现零延迟状态交叉验证与 UI 切屏；
   - **Hooks 管道**：通过 `PreInvocation` 输出 `injectSteps: [{"ephemeralMessage": "..."}]` 实现零轨迹污染的上下文与规则注入；通过 `PreToolUse` 输出 `decision: "allow"|"deny"` 强制执行物理文件修改白名单（Allowlist）。
@@ -101,6 +102,105 @@ Task Loop 在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话�
 ]
 ```
 
+### 3. 会话控制六大操作能力注册表 (Session Control Capability Registry, JSON)
+
+下表以结构化 JSON 显式注册当前插件及各支持宿主在“新建 / 删除与归档 / 重命名 / 位置排序移动 / 暂停工作 / 继续工作”六项会话控制操作上的实际入口与真实边界（详细协议与参数参见 [SDK 总索引](references/sdk/README.md)、[AGY SDK](references/sdk/agy.md) 与 [Session 规范](references/sdk/session.md)）：
+
+```json
+[
+  {
+    "operation": "1. 会话新建 (create / fork)",
+    "support_level": "完全支持 (Supported)",
+    "agy_entrypoints": [
+      "ConversationService.CreateConversation (支持显式 projectId 与省略 prompt 创建空闲会话)",
+      "node scripts/manage_agy_conversation.js create [--title \"...\"] [--prompt \"...\"] [--project-id <id>] [--tags a,b] [--model <m>]",
+      "agentapi new-conversation [--model=...] [--title=\"...\"] -- \"<prompt>\"",
+      "ForkConversation (branch-session：从既有会话/指定轮次历史分叉)"
+    ],
+    "cross_vendor_entrypoints": {
+      "codex": "mcp__codex_app__create_thread (worktree | local)",
+      "claude": "mcp__ccd_session__start_session / claude -p",
+      "zcode": "node scripts/providers/spawn_zcode_session.js spawn --cwd <dir> --prompt \"...\""
+    },
+    "verified_boundaries": "AGY agentapi new-conversation 不接收 projectId 且必须提供 prompt；通过 ConversationService.CreateConversation 或 manage_agy_conversation.js create 可显式指定 projectId 且允许创建无首条消息的空闲会话。"
+  },
+  {
+    "operation": "2. 会话删除与归档 (delete / archive)",
+    "support_level": "完全支持 (Supported)",
+    "agy_entrypoints": [
+      "ConversationService.DeleteConversation (永久不可逆删除)",
+      "node scripts/manage_agy_conversation.js delete --id <uuid>",
+      "ConversationService.UpdateConversation (annotations.archived=true 可逆归档隐藏并保留历史)",
+      "node scripts/manage_agy_conversation.js update --id <uuid> --archive"
+    ],
+    "cross_vendor_entrypoints": {
+      "codex": "仅支持通过宿主 UI/工作区状态清理，无独立 delete CLI",
+      "claude": "Scheduled Task 归档机制 (unarchive 可逆恢复)",
+      "zcode": "不直接删库，以状态机解除绑定/重开为主"
+    },
+    "verified_boundaries": "agentapi CLI 本身不暴露 delete-conversation 子命令；程序化删除与归档一律经由 ConversationService 或 manage_agy_conversation.{js,py} 执行。"
+  },
+  {
+    "operation": "3. 会话重命名 (rename)",
+    "support_level": "完全支持 (Supported)",
+    "agy_entrypoints": [
+      "ConversationService.UpdateConversation (annotations.title)",
+      "node scripts/manage_agy_conversation.js rename --id <uuid> --title \"<title>\" [--workspace <dir> --module <key>]"
+    ],
+    "cross_vendor_entrypoints": {
+      "codex": "rebuild-session / 宿主线程标题维护",
+      "claude": "本地注册表与任务标题维护",
+      "zcode": "状态机 sessions.json 模块标题映射维护"
+    },
+    "verified_boundaries": "AGY 支持在运行期实时修改 IDE 左侧目录展示标题；manage_agy_conversation rename 在传入 --workspace 时通过 task_loop_state 原子同步 .agents/task-loop/sessions.json、sessions.antigravity.json 与 topics.json。"
+  },
+  {
+    "operation": "4. 会话位置排序移动 (reorder / pin / group)",
+    "support_level": "部分支持 (Partial - 有明确 API 边界)",
+    "agy_entrypoints": [
+      "ConversationService.UpdateConversation (annotations.pinned / annotations.starred / annotations.conversationGroupId)",
+      "node scripts/manage_agy_conversation.js update --id <uuid> [--pin|--unpin] [--star|--unstar] [--group-id <id>]"
+    ],
+    "cross_vendor_entrypoints": {
+      "dashboard": "控制面板 dashboard/index.html 支持 HTML5 看板卡片拖拽与局部状态持久化"
+    },
+    "verified_boundaries": "AGY ConversationService 仅支持置顶 (pinned)、星标 (starred) 与分组移动 (conversationGroupId)，列表默认按最近更新时间排序，不存在任意手动拖拽索引重排 IDE 侧边栏会话顺序的官方 RPC；dashboard 看板拖拽仅更新插件自身的 .agents/task-loop/ 状态文件，不改变 IDE 侧边栏物理顺序。"
+  },
+  {
+    "operation": "5. 会话暂停工作 (pause / cancel)",
+    "support_level": "受限支持 (No Top-Level HTTP Pause RPC)",
+    "agy_entrypoints": [
+      "Python SDK (google-antigravity): await conversation.cancel() (动态取消当前活跃生成/工具调用轮次)",
+      "宿主内置工具: manage_subagents(Action='kill'|'kill_all') 终止子代理",
+      "宿主内置工具: manage_task(Action='kill', TaskId='<id>') 终止后台定时器或命令任务"
+    ],
+    "cross_vendor_entrypoints": {
+      "codex": "仅限停止子线程/进程，无跨会话 HTTP pause 原语",
+      "claude": "无头子进程信号中断",
+      "zcode": "CLI 子进程终止"
+    },
+    "verified_boundaries": "ConversationService Connect HTTP+JSON、agentapi CLI 与 manage_agy_conversation.{js,py} 均不提供远程暂停或挂起运行中顶层会话的 RPC；仅能通过 Python SDK conversation.cancel() 中断活跃轮次，或在当前会话内用 manage_subagents / manage_task 终止子代理与后台任务。"
+  },
+  {
+    "operation": "6. 会话继续工作 (resume / wake)",
+    "support_level": "完全支持 (Supported)",
+    "agy_entrypoints": [
+      "宿主内置 send_message(Recipient, Message) (触发原生 Reactive Wakeup)",
+      "agentapi send-message [--title=...] <recipient_id> <content>",
+      "node scripts/manage_agy_conversation.js cross-send (--target-id <uuid> | --target-workspace <dir> --module <key>) --message \"<msg>\" (含 GOTCHA-002 四变量净化)",
+      "ConversationService.UpdateConversation (annotations.archived=false 取消归档恢复可见)",
+      "Python SDK (google-antigravity): SessionContinuationMode.RESUME / CREATE_OR_RESUME"
+    ],
+    "cross_vendor_entrypoints": {
+      "codex": "mcp__codex_app__send_message_to_thread / codex exec resume <id> - / codex queue --thread <id>",
+      "claude": "claude -p --resume <id> \"<prompt>\" / mcp__ccd_session_mgmt__send_message",
+      "zcode": "node scripts/providers/spawn_zcode_session.js send --session <sess_id> --prompt \"<msg>\" (底层 zcode --resume)"
+    },
+    "verified_boundaries": "跨项目调用 agentapi send-message 前必须清理 GOTCHA-002 四个父级上下文环境变量 (ANTIGRAVITY_CONVERSATION_ID / TRAJECTORY_ID / SOURCE_METADATA / PROJECT_ID)，推荐使用 manage_agy_conversation.{js,py} cross-send 自动净化与校验回执 ID。"
+  }
+]
+```
+
 ---
 
 ## [Structure] 项目结构
@@ -117,7 +217,9 @@ session-memory-workflow/
 │   ├── user_preferences.json # 用户偏好自解释配置文件
 │   └── README.md            # 配置参数详解手册
 ├── rules/                   # 插件内置全局治理规则
+│   ├── engineering-principles.md
 │   └── task-loop-governance.md
+├── skills/                  # 15 个整合技能（含 session-memory-workflow 总入口与 references/dispatch-runtime.md）
 ├── references/              # 契约与 Schema 规范
 │   ├── sdk/                 # 跨厂商会话 SDK 规范目录
 │   │   ├── README.md        # SDK 抽象层与厂商索引
@@ -140,7 +242,9 @@ session-memory-workflow/
 │   ├── get_task_loop_statistics.js / .py
 │   ├── invoke_task_loop_tick.js / .py
 │   ├── test_task_loop_preflight.js / .py
+│   ├── manage_agy_conversation.js / .py   # AGY 会话控制统一 CLI (list/get/create/rename/update/delete/cross-send)
 │   └── providers/           # 各 Agent 厂商适配 Provider
+│       ├── agy_conversation_service.js / .py  # AGY ConversationService Connect HTTP+JSON 客户端
 │       ├── get_agy_project_sessions.js / .py
 │       ├── get_codex_project_sessions.js / .py
 │       └── get_claude_project_sessions.js / .py
@@ -165,7 +269,7 @@ session-memory-workflow/
     "vendor": "Google Antigravity (AGY)",
     "method": "一键脚本同步 / agy CLI",
     "command": "node scripts/install_agy_plugin.js\n# 或 agy plugin install https://github.com/JHJ1848/session-memory-workflow.git",
-    "notes": "自动清理历史双副本死锁并校验 6 Skills + 2 Hooks 完整性"
+    "notes": "自动清理历史双副本死锁并校验 15 Skills + 2 Hooks 完整性"
   },
   {
     "vendor": "ZCode (GLM)",
@@ -315,7 +419,7 @@ python scripts/install_zcode_plugin.py
       "├── EXPORT-INFO.md       # 导出时间与来源说明",
       "├── .zcode-plugin/plugin.json",
       "├── hooks/hooks.json     # SessionStart/UserPromptSubmit/PreToolUse 三钩子",
-      "├── skills/              # task-loop/session-control/subagent/hook/init 五技能",
+      "├── skills/              # session-memory-workflow 等 15 个整合技能",
       "└── scripts/             # Hook 协议适配层 + 调度 Provider 全集"
     ]
   }
@@ -409,7 +513,7 @@ node scripts/install_zcode_plugin.js     # 幂等整目录覆盖, 无需先删�
   {
     "faq_id": "FAQ 5",
     "question": "为什么首轮流注入提示 '未注册会话 (Unregistered)'",
-    "answer": "这是预期行为：新会话尚未登记进项目状态机。需要在项目中作为治理中枢时，在会话内触发 task-loop 的 init 技能 (/init) 完成登记，之后注入将变为完整的角色定位与专题规则。"
+    "answer": "这是预期行为：新会话尚未登记进项目状态机。需要在项目中作为治理中枢时，在会话内触发 session-init 或 init 技能 (/init) 完成登记，之后注入将变为完整的角色定位与专题规则。"
   }
 ]
 ```

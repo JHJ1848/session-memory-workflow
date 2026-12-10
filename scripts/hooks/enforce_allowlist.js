@@ -46,6 +46,28 @@ function isProjectExternalPath(normTarget, normWsRoot) {
   return isOutsideWorkspaceExempt(normTarget);
 }
 
+function readEnvValue(env, key) {
+  if (env && Object.prototype.hasOwnProperty.call(env, key)) {
+    return env[key];
+  }
+  return process.env[key];
+}
+
+function parseEnvAllowlist(env) {
+  const raw = readEnvValue(env, 'TASK_LOOP_ALLOWLIST');
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.length > 0 ? parsed : null;
+    }
+  } catch {
+    const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts;
+  }
+  return null;
+}
+
 // 工作区接入 task-loop 的唯一标记: .agents/task-loop 目录。
 function isTaskLoopInitialized(wsRoot) {
   if (!wsRoot) return false;
@@ -55,10 +77,9 @@ function isTaskLoopInitialized(wsRoot) {
 // 门禁的治理依据: 工作区已接入 task-loop, 或存在显式派发的白名单(环境变量)。
 // 两者都没有时该工作区与 task-loop 无关, fail-closed 不适用 —— 否则门禁会越过影响边界,
 // 在无关项目中拒绝一切写入(含宿主自身的记忆与状态目录)。
-function hasGovernanceBasis(wsRoot) {
+function hasGovernanceBasis(wsRoot, env) {
   if (isTaskLoopInitialized(wsRoot)) return true;
-  const dispatched = process.env.TASK_LOOP_ALLOWLIST;
-  return typeof dispatched === 'string' && dispatched.trim().length > 0;
+  return Boolean(parseEnvAllowlist(env));
 }
 
 function stripUncPrefix(p) {
@@ -237,71 +258,88 @@ function extractTargetFile(toolName, args) {
   return targets.length > 0 ? targets[0] : null;
 }
 
-function findAllowlistForSession(wsRoot, conversationId) {
+function findAllowlistForSession(wsRoot, conversationId, env) {
   // 1. 检查环境变量
-  if (process.env.TASK_LOOP_ALLOWLIST) {
+  const envAllowlist = parseEnvAllowlist(env);
+  if (envAllowlist) {
+    return envAllowlist;
+  }
+
+  if (!conversationId || !wsRoot) {
+    return null;
+  }
+
+  const closedTaskIds = new Set();
+  const terminalStatuses = new Set(['done', 'completed', 'cancelled', 'canceled', 'closed', 'archived']);
+  const activeStatuses = new Set(['in_progress', 'dispatched', 'pending', 'working', 'revising']);
+
+  // 2. 检查 wsRoot/.agents/task-loop/todo.json
+  const todoPath = path.join(wsRoot, '.agents', 'task-loop', 'todo.json');
+  if (fs.existsSync(todoPath)) {
     try {
-      const parsed = JSON.parse(process.env.TASK_LOOP_ALLOWLIST);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+      const data = JSON.parse(fs.readFileSync(todoPath, 'utf8'));
+      if (Array.isArray(data.items)) {
+        for (const item of data.items) {
+          if (!item || typeof item !== 'object') continue;
+          const st = String(item.status !== undefined ? item.status : (item.state || '')).toLowerCase();
+          if (item.id && terminalStatuses.has(st)) {
+            closedTaskIds.add(item.id);
+          }
+        }
+        const matched = data.items.find(i => {
+          if (!i || typeof i !== 'object') return false;
+          if (i.assignee_thread_id !== conversationId) return false;
+          const st = String(i.status !== undefined ? i.status : (i.state || '')).toLowerCase();
+          return activeStatuses.has(st);
+        });
+        if (matched) {
+          const al = Array.isArray(matched.allowlist) && matched.allowlist.length > 0
+            ? matched.allowlist
+            : (matched.agent_goal && Array.isArray(matched.agent_goal.allowlist) && matched.agent_goal.allowlist.length > 0
+              ? matched.agent_goal.allowlist
+              : null);
+          if (al) return al;
+        }
       }
     } catch {
-      const parts = process.env.TASK_LOOP_ALLOWLIST.split(',').map(s => s.trim()).filter(Boolean);
-      if (parts.length > 0) return parts;
+      // ignore
     }
   }
 
-  // 2. 检查 todo.json
-  const todoCandidates = [
-    path.join(wsRoot, '.agents', 'task-loop', 'todo.json'),
-    path.join(process.cwd(), '.agents', 'task-loop', 'todo.json')
-  ];
-
-  for (const c of todoCandidates) {
-    if (fs.existsSync(c)) {
-      try {
-        const raw = fs.readFileSync(c, 'utf8');
-        const data = JSON.parse(raw);
-        if (Array.isArray(data.items)) {
-          const item = data.items.find(i => 
-            (!conversationId || i.assignee_thread_id === conversationId) &&
-            ['in_progress', 'dispatched', 'pending'].includes(i.status)
-          );
-          if (item && Array.isArray(item.allowlist) && item.allowlist.length > 0) {
-            return item.allowlist;
+  // 3. 检查 wsRoot/.agents/task-loop/dispatch/*.json 包
+  const dispatchDir = path.join(wsRoot, '.agents', 'task-loop', 'dispatch');
+  if (fs.existsSync(dispatchDir)) {
+    try {
+      const files = fs.readdirSync(dispatchDir).filter(f => f.endsWith('.json')).sort();
+      const packets = [];
+      for (const f of files) {
+        try {
+          const raw = fs.readFileSync(path.join(dispatchDir, f), 'utf8');
+          const pkt = JSON.parse(raw);
+          if (pkt && typeof pkt === 'object') {
+            packets.push({ file: f, pkt });
           }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
       }
-    }
-  }
-
-  // 3. 检查 dispatch/*.json 包
-  const dispatchDirs = [
-    path.join(wsRoot, '.agents', 'task-loop', 'dispatch'),
-    path.join(process.cwd(), '.agents', 'task-loop', 'dispatch')
-  ];
-
-  for (const d of dispatchDirs) {
-    if (fs.existsSync(d)) {
-      try {
-        const files = fs.readdirSync(d);
-        for (const f of files) {
-          if (f.endsWith('.json')) {
-            const p = path.join(d, f);
-            const raw = fs.readFileSync(p, 'utf8');
-            const pkt = JSON.parse(raw);
-            if (!conversationId || pkt.target_thread_id === conversationId) {
-              if (Array.isArray(pkt.allowlist) && pkt.allowlist.length > 0) {
-                return pkt.allowlist;
-              }
-            }
-          }
+      packets.sort((a, b) =>
+        String(b.pkt.created_at || '').localeCompare(String(a.pkt.created_at || '')) ||
+        b.file.localeCompare(a.file)
+      );
+      for (const { pkt } of packets) {
+        if (pkt.target_thread_id !== conversationId) continue;
+        const pktStatus = String(pkt.status !== undefined ? pkt.status : (pkt.state || '')).toLowerCase();
+        if (terminalStatuses.has(pktStatus)) continue;
+        if (pkt.task_id && closedTaskIds.has(pkt.task_id) && !activeStatuses.has(pktStatus)) {
+          continue;
         }
-      } catch {
-        // ignore
+        if (Array.isArray(pkt.allowlist) && pkt.allowlist.length > 0) {
+          return pkt.allowlist;
+        }
       }
+    } catch {
+      // ignore
     }
   }
 
@@ -406,7 +444,7 @@ function isGovernanceOrStateFile(normTarget, normWsRoot) {
   if (!normTarget) return false;
   const absWsRoot = normWsRoot || process.cwd();
 
-  // 允许主会话维护状态机、治理规则、受控记忆、插件定义与临时派单文件
+  // 允许主会话维护工作区内状态机、治理规则、受控记忆、插件定义；工作区外的系统临时文件与宿主目录另行放行
   const allowedPrefixes = [
     path.join(absWsRoot, '.agents'),
     path.join(absWsRoot, 'docs'),
@@ -414,10 +452,11 @@ function isGovernanceOrStateFile(normTarget, normWsRoot) {
     path.join(absWsRoot, 'rules'),
     path.join(absWsRoot, 'templates'),
     path.join(absWsRoot, 'references'),
-    path.join(absWsRoot, 'config'),
-    os.tmpdir(),
-    ...HOST_AGENT_STATE_ROOTS
+    path.join(absWsRoot, 'config')
   ];
+  if (!normWsRoot || !isPathInside(normTarget, normWsRoot)) {
+    allowedPrefixes.push(os.tmpdir(), ...HOST_AGENT_STATE_ROOTS);
+  }
 
   for (const p of allowedPrefixes) {
     if (isPathInside(normTarget, p)) return true;
@@ -453,15 +492,33 @@ function checkIsMainSession(sessionData, conversationId, vendor) {
     (Array.isArray(vendorData.sessions) && vendorData.sessions.some(s => s && s.session_id === conversationId && s.is_main))));
 }
 
-function detectVendor(conversationId, explicitVendor) {
+function detectVendor(conversationId, explicitVendor, env) {
   if (explicitVendor) return normalizeVendor(explicitVendor);
-  if (process.env.CODEX_THREAD_ID && (!conversationId || process.env.CODEX_THREAD_ID === conversationId)) return 'codex';
-  if (process.env.CODEX_SESSION_ID && (!conversationId || process.env.CODEX_SESSION_ID === conversationId)) return 'codex';
-  if (process.env.ZCODE_SESSION_ID && (!conversationId || process.env.ZCODE_SESSION_ID === conversationId)) return 'zcode';
-  if (conversationId && process.env.ANTIGRAVITY_CONVERSATION_ID === conversationId) return 'antigravity';
+  const codexThread = readEnvValue(env, 'CODEX_THREAD_ID');
+  if (codexThread && (!conversationId || codexThread === conversationId)) return 'codex';
+  const codexSess = readEnvValue(env, 'CODEX_SESSION_ID');
+  if (codexSess && (!conversationId || codexSess === conversationId)) return 'codex';
+  const zcodeSess = readEnvValue(env, 'ZCODE_SESSION_ID');
+  if (zcodeSess && (!conversationId || zcodeSess === conversationId)) return 'zcode';
+  const agyConv = readEnvValue(env, 'ANTIGRAVITY_CONVERSATION_ID');
+  if (conversationId && agyConv === conversationId) return 'antigravity';
   if (typeof conversationId === 'string' && /^[0-9a-f-]{36}$/i.test(conversationId)) return null;
   if (typeof conversationId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) return 'antigravity';
   return null;
+}
+
+function findRegisteredVendors(sessionData, conversationId) {
+  if (!sessionData || !conversationId) return [];
+  if (sessionData.vendors && typeof sessionData.vendors === 'object') {
+    const matched = [];
+    for (const v of Object.keys(sessionData.vendors)) {
+      if (isRegisteredForVendor(sessionData, conversationId, v)) {
+        matched.push(v);
+      }
+    }
+    return matched;
+  }
+  return isRegisteredForVendor(sessionData, conversationId, 'antigravity') ? ['antigravity'] : [];
 }
 
 function isRegisteredForVendor(sessionData, conversationId, vendor) {
@@ -594,8 +651,9 @@ function processPayload(payload, env, argv) {
     const wsRoot = resolveWorkspace(payload, env);
     const conversationId = extractSessionId(payload, env);
     const normWsRoot = normalizePath(wsRoot);
+    const isStrictGate = String(readEnvValue(env, 'TASK_LOOP_STRICT_GATE') || '').trim() === '1';
 
-    if (!hasGovernanceBasis(wsRoot)) {
+    if (!hasGovernanceBasis(wsRoot, env)) {
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
@@ -610,43 +668,79 @@ function processPayload(payload, env, argv) {
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
-    let vendor = detectVendor(conversationId, declaredVendor);
+    let vendor = detectVendor(conversationId, declaredVendor, env);
     const registryHint = vendor || (!isZcodeProtocol && Array.isArray(payload.workspacePaths) ? 'antigravity' : null);
     const sessionData = findSessionsRegistry(wsRoot, registryHint);
     if (!payload.vendor && !vendor && conversationId && isRegisteredForVendor(sessionData, conversationId, 'antigravity')) vendor = 'antigravity';
-    if (vendor === 'codex') {
+
+    const registeredVendors = findRegisteredVendors(sessionData, conversationId);
+    if (!payload.vendor && !declaredVendor && !vendor && !isZcodeProtocol &&
+        (payload.hookEventName === 'PreToolUse' || (payload.toolCall && Array.isArray(payload.workspacePaths)))) {
+      vendor = registeredVendors.includes('codex') ? 'codex' : 'antigravity';
+    }
+
+    // 跨厂商安全检测 (始终启用，不受默认放行影响)
+    if (vendor === 'codex' || (!vendor && registeredVendors.includes('codex'))) {
       const reason = '[task-loop PreToolUse DENY] Codex automatic file interception is unsupported; use Skills, Provider, and pre-dispatch allowlist validation.';
       return formatDeny(reason, isZcodeProtocol);
     }
-    if (!vendor || !['antigravity', 'zcode', 'claude'].includes(vendor)) {
-      const reason = `[task-loop PreToolUse DENY] Unknown or missing vendor '${payload.vendor || 'unknown'}' cannot write files.`;
+    const hasExplicitVendor = Boolean(declaredVendor || payload.vendor);
+    if ((hasExplicitVendor || isStrictGate) && (!vendor || !['antigravity', 'zcode', 'claude'].includes(vendor))) {
+      const reason = `[task-loop PreToolUse DENY] Unknown or missing vendor '${payload.vendor || declaredVendor || 'unknown'}' cannot write files.`;
       return formatDeny(reason, isZcodeProtocol);
     }
-    if (!conversationId) {
-      const reason = `[task-loop PreToolUse DENY] Vendor '${vendor}' file writes require a registered session.`;
+    if (conversationId && registeredVendors.length > 0 && vendor && !registeredVendors.includes(vendor)) {
+      const reason = `[task-loop PreToolUse DENY] Session '${conversationId}' is missing, unregistered, or mismatched for vendor '${vendor}'.`;
       return formatDeny(reason, isZcodeProtocol);
     }
-    if (conversationId && (!vendor || !isRegisteredForVendor(sessionData, conversationId, vendor))) {
-      const reason = `[task-loop PreToolUse DENY] Session '${conversationId}' is missing, unregistered, or mismatched for vendor '${vendor || 'unknown'}'.`;
+    if (conversationId && isZcodeProtocol && !vendor && registeredVendors.length > 0 &&
+        !registeredVendors.includes('zcode') && !registeredVendors.includes('claude')) {
+      const reason = `[task-loop PreToolUse DENY] Session '${conversationId}' is missing, unregistered, or mismatched for vendor 'zcode'.`;
       return formatDeny(reason, isZcodeProtocol);
     }
-    const isMain = checkIsMainSession(sessionData, conversationId, vendor);
 
-    if (isMain) {
+    // 显式严格模式 (TASK_LOOP_STRICT_GATE=1): 恢复全量注册会话校验与主会话只读红线
+    if (isStrictGate) {
+      if (!conversationId) {
+        const reason = `[task-loop PreToolUse DENY] Vendor '${vendor}' file writes require a registered session.`;
+        return formatDeny(reason, isZcodeProtocol);
+      }
+      if (!isRegisteredForVendor(sessionData, conversationId, vendor)) {
+        const reason = `[task-loop PreToolUse DENY] Session '${conversationId}' is missing, unregistered, or mismatched for vendor '${vendor || 'unknown'}'.`;
+        return formatDeny(reason, isZcodeProtocol);
+      }
+      const isMain = checkIsMainSession(sessionData, conversationId, vendor);
+      if (isMain) {
+        for (const item of governedTargets) {
+          if (!isGovernanceOrStateFile(item.normTarget, normWsRoot)) {
+            const reason = `[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 (${item.targetFile})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。`;
+            return formatDeny(reason, isZcodeProtocol);
+          }
+        }
+        return isZcodeProtocol ? {} : { decision: 'allow' };
+      }
+
+      const strictAllowlist = findAllowlistForSession(wsRoot, conversationId, env);
+      if (!strictAllowlist || strictAllowlist.length === 0) {
+        const reason = '[task-loop PreToolUse DENY] File writes require a non-empty dispatched allowlist.';
+        return formatDeny(reason, isZcodeProtocol);
+      }
       for (const item of governedTargets) {
-        if (!isGovernanceOrStateFile(item.normTarget, normWsRoot)) {
-          const reason = `[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 (${item.targetFile})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。`;
+        if (!isPathAllowed(item.targetFile, strictAllowlist, wsRoot)) {
+          const mainThreadId = extractMainThreadId(sessionData, vendor) || '<main_thread_id>';
+          const reason = `[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '${item.targetFile}' 不在当前任务白名单 (Allowlist: [${strictAllowlist.join(', ')}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('${mainThreadId}', JSON.stringify({\n  "type": "ALLOWLIST_EXPANSION_REQUEST",\n  "target_files": ["${item.targetFile}"],\n  "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"\n}, null, 2))`;
           return formatDeny(reason, isZcodeProtocol);
         }
       }
       return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
-    const allowlist = findAllowlistForSession(wsRoot, conversationId);
-
+    // 默认活跃任务绑定门禁 (Active Task-Scoped Gate):
+    // 仅当当前会话显式认领活跃任务白名单 (TASK_LOOP_ALLOWLIST 或 todo.json/dispatch/*.json 命中该 conversationId) 时拦截越界；
+    // Main 会话直改、无活跃受限任务的会话、以及未注册的 /swarm / /run-workflow / invoke_subagent 工作会话默认放行。
+    const allowlist = findAllowlistForSession(wsRoot, conversationId, env);
     if (!allowlist || allowlist.length === 0) {
-      const reason = '[task-loop PreToolUse DENY] File writes require a non-empty dispatched allowlist.';
-      return formatDeny(reason, isZcodeProtocol);
+      return isZcodeProtocol ? {} : { decision: 'allow' };
     }
 
     for (const item of governedTargets) {

@@ -14,7 +14,7 @@ const path = require('path');
 const os = require('os');
 const assert = require('assert');
 
-const { processPayload, normalizeTopicKey } = require('../scripts/hooks/resolve_or_create_session');
+const { processPayload, normalizeTopicKey, resolveTopicTitle, allocateSequence, KNOWN_TOPICS } = require('../scripts/hooks/resolve_or_create_session');
 
 function testSessionProvisioner() {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'test_provisioner_js_'));
@@ -28,20 +28,21 @@ function testSessionProvisioner() {
       sessions: [
         {
           session_id: '11111111-1111-1111-1111-111111111111',
-          title: '[主会话] 任务编排 & 治理中枢',
+          title: '[00]-[主会话]',
           is_main: true,
           archived: false
         },
         {
           session_id: '22222222-2222-2222-2222-222222222222',
-          title: '[钩子专题] Hooks体系 & 状态拦截',
+          title: '[01]-[钩子专题]',
+          module_key: 'hook',
           is_main: false,
           archived: false,
           memory_docs: ['docs/memory/hook.md']
         },
         {
           session_id: '33333333-3333-3333-3333-333333333333',
-          title: '[历史专题] 旧版会话',
+          title: '[02]-[历史专题]',
           is_main: false,
           archived: true,
           archived_at: '2026-08-20T00:00:00Z'
@@ -50,22 +51,32 @@ function testSessionProvisioner() {
       modules: {
         hook: {
           session_id: '22222222-2222-2222-2222-222222222222',
-          title: '[钩子专题] Hooks体系 & 状态拦截',
+          title: '[01]-[钩子专题]',
           archived: false
         },
         legacy: {
           session_id: '33333333-3333-3333-3333-333333333333',
-          title: '[历史专题] 旧版会话',
+          title: '[02]-[历史专题]',
           archived: true
         }
       }
     };
     fs.writeFileSync(path.join(agentDir, 'sessions.json'), JSON.stringify(sessionsData, null, 2), 'utf8');
 
-    console.log('Testing Topic Key Normalization...');
+    console.log('Testing Topic Key Normalization & Title Sequence Allocation...');
     assert.strictEqual(normalizeTopicKey('topic:hook'), 'hook');
     assert.strictEqual(normalizeTopicKey('module:session'), 'session_control');
     assert.strictEqual(normalizeTopicKey('SUBAGENT'), 'subagent');
+    assert.strictEqual(resolveTopicTitle('main', {}, sessionsData), '[00]-[主会话]');
+    assert.strictEqual(resolveTopicTitle('hook', KNOWN_TOPICS.hook, sessionsData), '[01]-[钩子专题]');
+    assert.strictEqual(resolveTopicTitle('subagent', KNOWN_TOPICS.subagent, sessionsData), '[02]-[子代理专题]');
+    assert.strictEqual(allocateSequence('dispatch', {
+      modules: {
+        hook: { title: '[01]-[钩子专题]', archived: false },
+        subagent: { title: '[02]-[子代理专题]', archived: false }
+      }
+    }), 3);
+    assert.strictEqual(resolveTopicTitle('hook', KNOWN_TOPICS.hook, sessionsData, { sequence: 100 }), '[100]-[钩子专题]');
 
     // 1. Direct valid active UUID -> Allow directly without overwrite
     console.log('Testing Valid UUID -> Allow...');

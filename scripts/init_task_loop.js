@@ -12,7 +12,22 @@ const fs = require('fs');
 const path = require('path');
 const codexModelPolicy = require('./providers/codex_model_policy');
 const stateStore = require('./task_loop_state');
-const { spawnRootConversation: createRootConversation, isSessionMemoryWorkflow } = require('./new_topic_session');
+const {
+  spawnRootConversation: createRootConversation,
+  isSessionMemoryWorkflow,
+  SEMANTIC_TAG_PRESETS,
+  formatSequence,
+  formatTopicTitle,
+  extractSequenceNumber,
+  isStandardTopicTitle,
+  isGenericTemplate,
+  formatTagFromKey,
+  collectUsedSequences,
+  allocateSequence,
+  normalizeH1Title,
+  resolveTopicFallbackTitle,
+  syncConversationTitle
+} = require('./new_topic_session');
 
 /**
  * 容错 Provider 注册表: 已知厂商扫描器按序尝试加载, 缺失即跳过。
@@ -90,22 +105,22 @@ function inferTopicMapping(session, knownMemoryKeys) {
 
   if (session.is_main || titleLower.includes('main') || fullText.includes('治理中枢') || fullText.includes('开发仓库')) {
     moduleKey = 'main';
-    topicName = '[主会话] 任务编排 & 治理中枢';
+    topicName = '[00]-[主会话]';
   } else if (fullText.includes('hook') || fullText.includes('钩子') || fullText.includes('生命周期') || fullText.includes('安全门禁')) {
     moduleKey = 'hook';
-    topicName = '[钩子专题] 生命周期 & 安全门禁';
+    topicName = formatTopicTitle(1, SEMANTIC_TAG_PRESETS.hook);
   } else if (fullText.includes('subagent') || fullText.includes('子代理') || fullText.includes('动态模板') || fullText.includes('编排治理')) {
     moduleKey = 'subagent';
-    topicName = '[子代理专题] Subagent机制 & 动态模板';
+    topicName = formatTopicTitle(1, SEMANTIC_TAG_PRESETS.subagent);
   } else if (fullText.includes('session_control') || fullText.includes('session') || fullText.includes('会话控制') || fullText.includes('会话管理')) {
     moduleKey = 'session_control';
-    topicName = '[Session] SDK & Scripting';
+    topicName = formatTopicTitle(1, SEMANTIC_TAG_PRESETS.session_control);
   } else if (fullText.includes('plugin_spec') || fullText.includes('plugin') || fullText.includes('插件') || fullText.includes('marketplace') || fullText.includes('zcode')) {
     moduleKey = 'plugin_spec';
-    topicName = '[插件专题] 多厂商插件规范与导出安装';
+    topicName = formatTopicTitle(1, SEMANTIC_TAG_PRESETS.plugin_spec);
   } else if (fullText.includes('test_spec') || fullText.includes('自动化测试') || fullText.includes('测试专题')) {
     moduleKey = 'test_spec';
-    topicName = '[测试专题] 自动化会话创建验证';
+    topicName = formatTopicTitle(1, SEMANTIC_TAG_PRESETS.test_spec);
   } else if (
     fullText.includes('dashboard') ||
     fullText.includes('控制面板') ||
@@ -113,7 +128,7 @@ function inferTopicMapping(session, knownMemoryKeys) {
     fullText.includes('看板')
   ) {
     moduleKey = 'dashboard';
-    topicName = '[控制面板专题] 状态监控 & 拖拽交互 (dashboard)';
+    topicName = formatTopicTitle(1, SEMANTIC_TAG_PRESETS.dashboard);
   }
 
   // 严格性校验: 若推断出的 moduleKey 不在 knownMemoryKeys 范围内，则不予作为常驻专题模块
@@ -151,7 +166,7 @@ function scanExistingMemoryDocs(wsRoot) {
   const memoryDocs = [];
 
   if (fs.existsSync(memoryDir) && fs.statSync(memoryDir).isDirectory()) {
-    const files = fs.readdirSync(memoryDir).filter(f => f.endsWith('.md'));
+    const files = fs.readdirSync(memoryDir).filter(f => f.endsWith('.md')).sort();
     for (const f of files) {
       const moduleKey = path.basename(f, '.md');
       const absPath = path.join(memoryDir, f);
@@ -165,7 +180,11 @@ function scanExistingMemoryDocs(wsRoot) {
         }
         const titleMatch = content.match(/^#\s+(.+)$/m);
         if (titleMatch) {
-          docTitle = titleMatch[1].replace(/\[.*?受控记忆.*?\]/g, '').replace(/[#\*`]/g, '').trim();
+          docTitle = titleMatch[1]
+            .replace(/^专题受控记忆[:：]\s*/i, '')
+            .replace(/\[.*?受控记忆.*?\]/g, '')
+            .replace(/[#\*`]/g, '')
+            .trim();
         }
       } catch {}
 
@@ -186,112 +205,68 @@ function scanExistingMemoryDocs(wsRoot) {
  * 预置语义专题标准规范
  */
 const SEMANTIC_TOPIC_PRESETS = {
-  main: '[主会话] 任务编排 & 治理中枢',
-  hook: '[钩子专题] 生命周期 & 安全门禁',
-  subagent: '[子代理专题] Subagent机制 & 动态模板',
-  session_control: '[Session] SDK & Scripting',
-  plugin_spec: '[插件专题] 多厂商插件规范与导出安装',
-  test_spec: '[测试专题] 自动化会话创建验证',
-  dashboard: '[控制面板专题] 状态监控 & 拖拽交互 (dashboard)',
-  blender: '[Blender] 模型创建编辑 & 场景检查',
-  application: '[Application] 场景搭建交互 & 应用系统开发'
+  main: '[00]-[主会话]',
+  hook: '[01]-[钩子专题]',
+  subagent: '[01]-[子代理专题]',
+  session_control: '[01]-[Session]',
+  plugin_spec: '[01]-[插件专题]',
+  test_spec: '[01]-[测试专题]',
+  dashboard: '[01]-[控制面板专题]',
+  blender: '[01]-[Blender]',
+  application: '[01]-[Application]'
 };
 
 /**
- * 判定标题是否为死模板或无意义通用模板
- * 
- * @param {string} title - 待检测标题
- * @param {string} moduleKey - 模块 Key
- * @returns {boolean} 是否为泛化死模板
- */
-function isGenericTemplate(title, moduleKey) {
-  if (!title || typeof title !== 'string') return true;
-  const trimmed = title.trim();
-  if (!trimmed) return true;
-  if (trimmed.includes('核心功能维护 & 记忆沉淀')) return true;
-  if (trimmed.includes('通用开发')) return true;
-  if (trimmed === `[${moduleKey}专题]` || trimmed === `[${moduleKey}]` || trimmed === moduleKey) return true;
-  return false;
-}
-
-/**
- * 将 moduleKey 格式化为标准方括号内的专题 Tag
- * 
- * @param {string} key - 模块 Key
- * @returns {string} 格式化后的专题 Tag
- */
-function formatTagFromKey(key) {
-  if (!key) return '专题';
-  if (key === 'session_control') return 'Session';
-  if (key === 'plugin_spec') return '插件专题';
-  if (key === 'test_spec') return '测试专题';
-  if (key === 'hook') return '钩子专题';
-  if (key === 'subagent') return '子代理专题';
-  if (key === 'dashboard') return '控制面板专题';
-  if (key === 'main') return '主会话';
-  return key.charAt(0).toUpperCase() + key.slice(1);
-}
-
-/**
- * 清洗并规范化从记忆文档 H1 提取的标题
- * 规范化目标: [专题名] 核心功能1 & 核心功能2 标准结构
- * 
- * @param {string} docTitle - 文档中提取的 H1 原始标题
- * @param {string} moduleKey - 模块 Key
- * @returns {string|null} 规范化后的高质量标题或 null
- */
-function normalizeH1Title(docTitle, moduleKey) {
-  if (!docTitle || typeof docTitle !== 'string') return null;
-  let cleaned = docTitle
-    .replace(/^专题受控记忆[:：]\s*/, '')
-    .replace(/\[\s*(?:受控记忆(?:文档)?|MEMORY)\s*\]/gi, '')
-    .replace(/[#*`]/g, '')
-    .trim();
-  if (!cleaned || isGenericTemplate(cleaned, moduleKey)) return null;
-
-  // 1. 已经是形如 [专题名] 核心功能1 & 核心功能2
-  const bracketMatch = cleaned.match(/^\[([^\]]+)\]\s*(.*)$/);
-  if (bracketMatch) {
-    const topicTag = bracketMatch[1].trim();
-    const rest = bracketMatch[2].trim();
-    return rest ? `[${topicTag}] ${rest}` : `[${topicTag}]`;
-  }
-
-  // 2. 形式如 "场景搭建交互 & 应用系统开发" 或 "Application: 场景搭建交互 & 应用系统开发"
-  const modRegex = new RegExp(`^${moduleKey}\\s*[:：\\s-]?\\s*(.*)$`, 'i');
-  const modMatch = cleaned.match(modRegex);
-  if (modMatch && modMatch[1].trim()) {
-    const tag = formatTagFromKey(moduleKey);
-    return `[${tag}] ${modMatch[1].trim()}`;
-  }
-
-  // 3. 兜底补上方括号专题名
-  const tag = formatTagFromKey(moduleKey);
-  return `[${tag}] ${cleaned}`;
-}
-
-/**
  * 终态标题四级解析优先级函数 (Title Resolution Precedence)
- * Priority 1 (跨分区继承): 优先检查同工程 sessions.json 中其他 vendor 分区对同一 module_key 已确立的高置信度成熟 title (非死模板)
- * Priority 2 (记忆文档 H1): 若无既有跨分区成熟命名，使用 doc.title (清洗 [受控记忆] 并规范化为 [专题名] 核心功能1 & 核心功能2)
- * Priority 3 (启发式语义推断): 若无标题，结合该模块职责/Tags/预置表推断标准格式 (如 [Blender] 模型创建编辑 & 场景检查)
- * Priority 4 (兜底模板): 最后降级为 [${moduleKey}专题] 核心功能维护 & 记忆沉淀
- * 
- * @param {Object} doc - 记忆文档扫描对象 ({ module_key, title, ... })
- * @param {Object} [existingModules] - 当前分区已存在 modules 字典
- * @param {Array} [registry] - Provider 注册表 (可选)
- * @param {string} [targetVendor] - 目标宿主厂商
- * @param {string|Object} [wsRootOrOptions] - 工作区根路径或选项对象
- * @returns {string} 最优终态标题
+ * Priority 1 (跨分区继承): 优先检查同工程 sessions.json 中其他 vendor 分区对同一 module_key 已确立的高置信度成熟 title (若已是干净 [NN]-[xxx] 则继承，否则规范化并分配序号)
+ * Priority 2 (记忆文档 H1): 若无既有跨分区成熟命名，使用 doc.title (清洗 [受控记忆] 等前缀并规范化为 [NN]-[xxx])
+ * Priority 3 (启发式语义推断): 若无标题，结合该模块职责/Tags/预置表推断标准格式 [NN]-[xxx]
+ * Priority 4 (兜底模板): 最后降级为 [NN]-[${moduleKey}]
  */
-function resolveOptimalTopicTitle(doc, existingModules, registry, targetVendor, wsRootOrOptions = {}) {
+function resolveOptimalTopicTitle(doc, existingModules = {}, registry, targetVendor, wsRootOrOptions = {}) {
+  const options = typeof wsRootOrOptions === 'object' && wsRootOrOptions !== null ? wsRootOrOptions : { wsRoot: wsRootOrOptions };
   const moduleKey = (doc && doc.module_key) || null;
   if (!moduleKey) {
-    return '[业务专题] 核心功能维护 & 记忆沉淀';
+    return resolveTopicFallbackTitle(null, existingModules, options);
   }
 
-  const options = typeof wsRootOrOptions === 'object' && wsRootOrOptions !== null ? wsRootOrOptions : { wsRoot: wsRootOrOptions };
   const wsRoot = options.wsRoot || (doc && doc.absolute_path ? doc.absolute_path.split(/[/\\]docs[/\\]memory/)[0] : '') || process.cwd();
+  const normalizedVendor = stateStore.normalizeVendor(targetVendor);
+
+  if (moduleKey === 'main') {
+    if (normalizedVendor === 'codex') {
+      const storedTitle = existingModules && existingModules.main && existingModules.main.title;
+      const storedProjectName = storedTitle && storedTitle.startsWith('[Main] ') ? storedTitle.slice(7) : null;
+      const projectName = String(options.projectName || options.project_name || storedProjectName || path.basename(path.resolve(wsRoot))).trim();
+      return `[Main] ${projectName}`;
+    }
+    return '[00]-[主会话]';
+  }
+
+  const hasExplicitSeq = options.sequence !== undefined && options.sequence !== null && String(options.sequence).trim() !== '';
+  const seqOpts = {
+    existingModules,
+    sequence: options.sequence,
+    usedSequences: options.usedSequences
+  };
+
+  const finalizeCandidateTitle = (candidateTitle) => {
+    if (!candidateTitle || isGenericTemplate(candidateTitle, moduleKey)) return null;
+    const trimmed = candidateTitle.trim();
+    if (isStandardTopicTitle(trimmed)) {
+      return normalizeH1Title(trimmed, moduleKey, seqOpts);
+    }
+    return normalizeH1Title(trimmed, moduleKey, seqOpts);
+  };
+
+  // 若当前分区已绑定且符合新格式 [NN]-[xxx] -> 粘性保留原序号
+  if (!hasExplicitSeq && existingModules && existingModules[moduleKey]) {
+    const stored = existingModules[moduleKey];
+    const sTitle = stored && (stored.title || stored.suggested_topic_name);
+    if (sTitle && !isGenericTemplate(sTitle, moduleKey) && isStandardTopicTitle(sTitle)) {
+      return finalizeCandidateTitle(sTitle);
+    }
+  }
 
   // === Priority 1 (跨分区继承) ===
   let sessionsData = options.sessionsData || null;
@@ -305,25 +280,27 @@ function resolveOptimalTopicTitle(doc, existingModules, registry, targetVendor, 
   }
 
   if (sessionsData && sessionsData.vendors && typeof sessionsData.vendors === 'object') {
-    // 优先从其他 vendor 分区寻找高置信度成熟命名
-    for (const [v, part] of Object.entries(sessionsData.vendors)) {
+    const vendorEntries = Object.entries(sessionsData.vendors);
+    vendorEntries.sort(([a], [b]) => {
+      if (a === normalizedVendor && b !== normalizedVendor) return 1;
+      if (b === normalizedVendor && a !== normalizedVendor) return -1;
+      return 0;
+    });
+    for (const [, part] of vendorEntries) {
       if (part && part.modules && part.modules[moduleKey]) {
         const candidate = part.modules[moduleKey];
         const cTitle = candidate && (candidate.title || candidate.suggested_topic_name);
-        if (cTitle && !isGenericTemplate(cTitle, moduleKey)) {
-          return cTitle.trim();
-        }
+        const resolved = finalizeCandidateTitle(cTitle);
+        if (resolved) return resolved;
       }
     }
   }
 
-  // 若传入的 existingModules 自身就包含成熟 title
   if (existingModules && existingModules[moduleKey]) {
     const stored = existingModules[moduleKey];
     const sTitle = stored && (stored.title || stored.suggested_topic_name);
-    if (sTitle && !isGenericTemplate(sTitle, moduleKey)) {
-      return sTitle.trim();
-    }
+    const resolved = finalizeCandidateTitle(sTitle);
+    if (resolved) return resolved;
   }
 
   // === Priority 2 (记忆文档 H1) ===
@@ -339,26 +316,28 @@ function resolveOptimalTopicTitle(doc, existingModules, registry, targetVendor, 
     }
   }
   if (h1Raw) {
-    const normalizedH1 = normalizeH1Title(h1Raw, moduleKey);
+    const normalizedH1 = normalizeH1Title(h1Raw, moduleKey, seqOpts);
     if (normalizedH1 && !isGenericTemplate(normalizedH1, moduleKey)) {
       return normalizedH1;
     }
   }
 
   // === Priority 3 (启发式语义推断) ===
-  if (SEMANTIC_TOPIC_PRESETS[moduleKey]) {
-    return SEMANTIC_TOPIC_PRESETS[moduleKey];
+  if (SEMANTIC_TAG_PRESETS[moduleKey]) {
+    const seq = allocateSequence(moduleKey, existingModules, seqOpts);
+    return formatTopicTitle(seq, SEMANTIC_TAG_PRESETS[moduleKey]);
   }
   if (doc && Array.isArray(doc.tags) && doc.tags.length > 0) {
     const filteredTags = doc.tags.filter(t => t && t.toLowerCase() !== moduleKey.toLowerCase() && t !== 'topic');
     if (filteredTags.length > 0) {
-      const tag = formatTagFromKey(moduleKey);
-      return `[${tag}] ${filteredTags.slice(0, 2).join(' & ')}`;
+      const seq = allocateSequence(moduleKey, existingModules, seqOpts);
+      return formatTopicTitle(seq, formatTagFromKey(moduleKey));
     }
   }
 
   // === Priority 4 (兜底模板) ===
-  return `[${moduleKey}专题] 核心功能维护 & 记忆沉淀`;
+  const seq = allocateSequence(moduleKey, existingModules, seqOpts);
+  return formatTopicTitle(seq, moduleKey);
 }
 
 const spawnRootConversation = createRootConversation;
@@ -396,7 +375,7 @@ function resolveModuleAssignments(suggestions, memoryDocs, existingModules = {},
           id_kind: modVal.id_kind,
           original_title: modVal.title || `${modKey}专题`,
           suggested_module_key: modKey,
-          suggested_topic_name: modVal.title || `[${modKey}专题] 核心功能维护 & 记忆沉淀`,
+          suggested_topic_name: modVal.title || resolveTopicFallbackTitle(modKey, existingModules),
           suggested_tags: modVal.tags || [modKey, 'topic'],
           suggested_memory_doc: modVal.memory_doc || `docs/memory/${modKey}.md`,
           resumable: true,
@@ -447,9 +426,9 @@ function resolveModuleAssignments(suggestions, memoryDocs, existingModules = {},
         session_id: doc.bound_session_id,
         vendor: 'antigravity',
         id_kind: 'conversationId',
-        original_title: doc.title || `[${doc.module_key}专题] 核心功能维护 & 记忆沉淀`,
+        original_title: doc.title || resolveTopicFallbackTitle(doc.module_key, existingModules),
         suggested_module_key: doc.module_key,
-        suggested_topic_name: doc.title || `[${doc.module_key}专题] 核心功能维护 & 记忆沉淀`,
+        suggested_topic_name: doc.title || resolveTopicFallbackTitle(doc.module_key, existingModules),
         suggested_tags: [doc.module_key, 'topic'],
         suggested_memory_doc: doc.relative_path,
         resumable: true,
@@ -502,7 +481,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
     uniqueMap.set(callerIdentity, {
       session_id: callerSessionId,
       vendor: currentVendor,
-      title: '[主会话] 任务编排 & 治理中枢',
+      title: '[00]-[主会话]',
       is_main: true,
       created_at: new Date().toISOString(),
       last_active_at: new Date().toISOString()
@@ -525,7 +504,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
       uniqueMap.set(chosenMainIdentity, {
         session_id: explicitMainSessionId,
         vendor: targetVendor,
-        title: '[主会话] 任务编排 & 治理中枢',
+        title: '[00]-[主会话]',
         is_main: true,
         created_at: new Date().toISOString(),
         last_active_at: new Date().toISOString()
@@ -541,7 +520,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
     if (chosenMainIdentity) uniqueMap.set(chosenMainIdentity, {
       session_id: callerSessionId,
       vendor: targetVendor,
-      title: '[主会话] 任务编排 & 治理中枢',
+      title: '[00]-[主会话]',
       is_main: true,
       created_at: new Date().toISOString(),
       last_active_at: new Date().toISOString()
@@ -585,7 +564,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
     if (isMainCandidate) {
       inferred = {
         module_key: 'main',
-        topic_name: (s.title && s.title.includes('[主会话]')) ? s.title : '[主会话] 任务编排 & 治理中枢',
+        topic_name: '[00]-[主会话]',
         tags: ['main', 'orchestrator'],
         memory_doc: 'docs/MEMORY.md'
       };
@@ -595,7 +574,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
       if (inferred.module_key === 'main') {
         const shortId = (s.session_id || '').slice(0, 8);
         inferred.module_key = `topic_${shortId}`;
-        inferred.topic_name = `[业务专题] ${s.title || '通用开发'}`;
+        inferred.topic_name = normalizeH1Title(s.title, inferred.module_key) || formatTopicTitle(1, inferred.module_key);
         inferred.tags = [inferred.module_key, 'topic'];
         inferred.memory_doc = `docs/memory/${inferred.module_key}.md`;
       }
@@ -650,9 +629,15 @@ function surveyExistingSessions(wsRoot, options = {}) {
     for (const suggestion of suggestions) {
       if (suggestion.suggested_module_key === 'main') suggestion.suggested_topic_name = mainTitle;
     }
+  } else if (assignments.has('main')) {
+    assignments.get('main').suggested_topic_name = '[00]-[主会话]';
+    for (const suggestion of suggestions) {
+      if (suggestion.suggested_module_key === 'main') suggestion.suggested_topic_name = '[00]-[主会话]';
+    }
   }
 
   // 扫描受控记忆文档并进行 1:1 对齐 (对齐结果同样取自 assignments, 与落盘同源)
+  const usedSequences = collectUsedSequences(existingModules);
   const memoryAlignment = memoryDocs.map(doc => {
     const matchedSession = assignments.get(doc.module_key) || null;
     const stored = existingModules[doc.module_key];
@@ -662,10 +647,22 @@ function surveyExistingSessions(wsRoot, options = {}) {
       : matchedSession
       ? (matchedSession.lifecycle_status || (matchedSession.resumable ? stateStore.SESSION_STATUS.DISCOVERED : stateStore.SESSION_STATUS.PENDING_CREATION))
       : (stored && stored.lifecycle_status) || stateStore.SESSION_STATUS.PENDING_CREATION;
-    const optimalTopicName = resolveOptimalTopicTitle(doc, existingModules, registry, currentVendor || targetVendor, wsRoot);
-    const matchedTopicName = (matchedSession && matchedSession.suggested_topic_name && !isGenericTemplate(matchedSession.suggested_topic_name, doc.module_key))
-      ? matchedSession.suggested_topic_name
-      : optimalTopicName;
+    const optimalTopicName = resolveOptimalTopicTitle(doc, existingModules, registry, currentVendor || targetVendor, {
+      wsRoot,
+      usedSequences,
+      sequence: options.sequence,
+      projectName: options.projectName || options.project_name
+    });
+    const hasStickyStandard = Boolean(
+      stored &&
+      stored.title &&
+      !isGenericTemplate(stored.title, doc.module_key) &&
+      isStandardTopicTitle(stored.title)
+    );
+    const matchedTopicName = hasStickyStandard ? stored.title.trim() : optimalTopicName;
+    if (matchedSession && doc.module_key !== 'main') {
+      matchedSession.suggested_topic_name = matchedTopicName;
+    }
 
     return {
       module_key: doc.module_key,
@@ -678,7 +675,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
     };
   });
 
-  return { suggestions, memoryDocs, memoryAlignment, assignments, chosenMainId, callerSessionId, currentVendor, existingModules };
+  return { suggestions, memoryDocs, memoryAlignment, assignments, chosenMainId, callerSessionId, currentVendor, existingModules, usedSequences };
 }
 
 /**
@@ -719,8 +716,9 @@ function scaffoldMemoryDoc(wsRoot, relativePath, topicName) {
     return false;
   }
   fs.mkdirSync(path.dirname(abs), { recursive: true });
+  const heading = String(topicName || '').startsWith('[') ? `# ${topicName} 受控记忆` : `# [${topicName}] 受控记忆`;
   const template = [
-    `# [${topicName}] 受控记忆`,
+    heading,
     '',
     '## 架构已知事实',
     '',
@@ -748,7 +746,7 @@ function initTaskLoop(options = {}) {
   const todoPath = path.join(taskLoopDir, 'todo.json');
   const policyPath = path.join(taskLoopDir, 'policy.json');
 
-  const { suggestions, memoryDocs, memoryAlignment, assignments, chosenMainId, callerSessionId, currentVendor, existingModules } = surveyExistingSessions(wsRoot, options);
+  const { suggestions, memoryDocs, memoryAlignment, assignments, chosenMainId, callerSessionId, currentVendor, existingModules, usedSequences } = surveyExistingSessions(wsRoot, options);
 
   const vendorSpecificFile = path.join(taskLoopDir, `sessions.${targetVendor}.json`);
 
@@ -808,13 +806,13 @@ function initTaskLoop(options = {}) {
         && align.resumable === true
         && (!stored || isReusableSession(targetVendor, stored));
       if (!reusable) {
-        const title = (!align.matched_topic_name || isGenericTemplate(align.matched_topic_name, align.module_key))
+        const title = (!align.matched_topic_name || isGenericTemplate(align.matched_topic_name, align.module_key) || (align.module_key !== 'main' && !isStandardTopicTitle(align.matched_topic_name)))
           ? resolveOptimalTopicTitle(
               memoryDocs.find(d => d.module_key === align.module_key) || { module_key: align.module_key },
               existingModules,
               null,
               targetVendor,
-              wsRoot
+              { wsRoot, usedSequences, sequence: options.sequence, projectName: options.projectName || options.project_name }
             )
           : align.matched_topic_name;
         const prompt = `[${align.module_key}专题初始化] 你是 task-loop 项目的【${align.module_key}专题负责人】。当前会话刚建立，处于【只读就绪态】。未接收到主会话派发的具体任务前，严禁擅自修改业务代码。请向主会话请示并等待派单。`;
@@ -881,7 +879,13 @@ function initTaskLoop(options = {}) {
     // 新建会话后重算分配, 保证与落盘同源
     const refreshed = resolveModuleAssignments(suggestions, memoryDocs, existingModules, targetVendor);
     assignments.clear();
-    for (const [k, v] of refreshed.entries()) assignments.set(k, v);
+    for (const [k, v] of refreshed.entries()) {
+      const alignedItem = memoryAlignment.find(a => a.module_key === k);
+      if (alignedItem && alignedItem.matched_topic_name && k !== 'main') {
+        v.suggested_topic_name = alignedItem.matched_topic_name;
+      }
+      assignments.set(k, v);
+    }
   }
 
   // 2. 构建当前厂商的数据 (仅持久化通过批准门禁的模块; 其余会话仅入清单不占绑定)
@@ -903,8 +907,17 @@ function initTaskLoop(options = {}) {
       for (const [key, mod] of Object.entries(existingPart.modules)) {
         const modVendor = stateStore.normalizeVendor(mod && mod.vendor) || targetVendor;
         if (mod && modVendor === targetVendor && isReusableSession(targetVendor, mod) && !targetModules[key]) {
+          const assignedTitle = assignments.get(key)?.suggested_topic_name;
+          let finalTitle = mod.title;
+          if (key === 'main' && targetVendor !== 'codex') {
+            finalTitle = '[00]-[主会话]';
+          } else if (key !== 'main' && (!mod.title || isGenericTemplate(mod.title, key) || !isStandardTopicTitle(mod.title))) {
+            finalTitle = assignedTitle || normalizeH1Title(mod.title, key, { existingModules: targetModules, usedSequences }) || resolveTopicFallbackTitle(key, targetModules, { usedSequences });
+          }
           targetModules[key] = {
             ...mod,
+            title: finalTitle,
+            summary: finalTitle ? `专题模块: ${finalTitle}` : mod.summary,
             vendor: targetVendor,
             physical_session: true,
             lifecycle_status: mod.lifecycle_status || stateStore.SESSION_STATUS.BOUND,
@@ -916,9 +929,12 @@ function initTaskLoop(options = {}) {
   } catch {}
   for (const [key, item] of assignments.entries()) {
     if (approvedKeys.has(key) && item.vendor === targetVendor && item.session_id && item.resumable === true && !targetModules[key]) {
+      const normalizedTitle = (key === 'main' && targetVendor !== 'codex')
+        ? '[00]-[主会话]'
+        : item.suggested_topic_name;
       targetModules[key] = {
         session_id: item.session_id,
-        title: item.suggested_topic_name,
+        title: normalizedTitle,
         tags: item.suggested_tags,
         memory_doc: item.suggested_memory_doc,
         vendor: item.vendor,
@@ -928,7 +944,7 @@ function initTaskLoop(options = {}) {
         lifecycle_status: stateStore.SESSION_STATUS.BOUND,
         is_main: key === 'main' || item.session_id === mainThreadId,
         dispatch_hint: item.dispatch_hint,
-        summary: `专题模块: ${item.suggested_topic_name}`
+        summary: `专题模块: ${normalizedTitle}`
       };
     }
   }
@@ -1086,8 +1102,18 @@ function initTaskLoop(options = {}) {
   if (mainThreadId) {
     result.scaffolded_memory_docs = [];
     const mainDoc = 'docs/MEMORY.md';
-    if (managesOwnMemory && scaffoldMemoryDoc(wsRoot, mainDoc, '[主会话] 任务编排 & 治理中枢')) {
+    const mainHeadingTitle = targetVendor === 'codex' ? (result.main_title || '[Main]') : '[00]-[主会话]';
+    if (managesOwnMemory && scaffoldMemoryDoc(wsRoot, mainDoc, mainHeadingTitle)) {
       result.scaffolded_memory_docs.push(mainDoc);
+    }
+  }
+
+  // 可选 AGY 会话标题同步 (开启 syncTitles 且存在 agy_conversation_service 时触发)
+  if (targetVendor === 'antigravity') {
+    for (const mod of Object.values(targetModules)) {
+      if (mod && mod.session_id && mod.title) {
+        syncConversationTitle(mod.session_id, mod.title, { ...options, vendor: targetVendor });
+      }
     }
   }
 
@@ -1146,8 +1172,9 @@ function main() {
   };
   const moduleAllowlist = parseList('--modules');
   const moduleExclude = parseList('--exclude');
+  const syncTitles = args.includes('--sync-titles');
 
-  const res = initTaskLoop({ wsRoot, dryRun, createMissing, vendor, currentSessionId, mainSessionId, moduleAllowlist, moduleExclude, projectName });
+  const res = initTaskLoop({ wsRoot, dryRun, createMissing, vendor, currentSessionId, mainSessionId, moduleAllowlist, moduleExclude, projectName, syncTitles });
 
   console.log('================================================================================');
   console.log(' [task-loop] 项目初始化与已有会话调查 (带记忆文档 1:1 自动映射)');
@@ -1258,5 +1285,11 @@ module.exports = {
   resolveOptimalTopicTitle,
   isGenericTemplate,
   normalizeH1Title,
-  formatTagFromKey
+  formatTagFromKey,
+  formatSequence,
+  formatTopicTitle,
+  extractSequenceNumber,
+  isStandardTopicTitle,
+  allocateSequence,
+  collectUsedSequences
 };

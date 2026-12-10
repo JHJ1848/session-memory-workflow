@@ -110,9 +110,10 @@ test('registered Main produces a short dispatch context', f => {
   const out = f.run();
   assert.ok(isMain(out)); assert.ok(!isHealth(out));
   assert.strictEqual(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
-  for (const text of ['send_message_to_thread', 'wait_threads', 'bugfix-dev', 'Allowlist', 'resumable=true', 'id_kind=threadId']) {
+  for (const text of ['vendors.codex.modules', 'send_message_to_thread', 'wait_threads', 'bugfix-dev', 'Allowlist', 'resumable=true', 'id_kind=threadId', 'WORK', '简单改动可直做']) {
     assert.ok(out.hookSpecificOutput.additionalContext.includes(text));
   }
+  assert.strictEqual(out.hookSpecificOutput.additionalContext.includes('临时子代理仅按用户明确要求启用'), false);
   assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext, 'utf8') <= 300);
 });
 test('fresh registered topic has no Main context or health output', f => { topic(f); quiet(f); });

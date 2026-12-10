@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # 工程原则与核心准则
 
 术语：工作流(Workflow)负责路由与交接；开发(Dev)、诊断(Debug)、缺陷修复(Bugfix)是执行链；探索(Explore)是只读澄清；意图推测(Intent Inference)是还原历史演进初衷、架构断层与演进盲区的固定分析节点；价值评估(Value Assessment)决定是否归档；场景(Scene)是可复用问题上下文；陷阱(Gotcha)是场景内可复用误判；循环(Loop)是按证据回查；智能体(Agent)是执行者；状态机(State Machine)不是本流程控制面。

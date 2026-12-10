@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "description": "AGY Multi-Orchestration Benchmark Prompt Templates (Isolated Workspace, Multi-Checkpoint, Prompt-Only Specs)",
+  "recommended_models": [
+    "Hydrogen Extra high (gemini-4-hydrogen-xhigh)",
+    "Latest Flash model (for lower-cost high-repeatability sweeps)"
+  ],
+  "token_budget_warning": "Running all 3 tasks x 3 arms (/run-workflow, /swarm, baseline) x >=3 repeats spawns dozens of multi-turn and multi-agent LLM sessions, consuming substantial token quota. Always pin a single model/effort per comparative sweep to avoid cross-model variance.",
+  "common_subtle_rules": [
+    "仅当前隔离工作区 `{{ISOLATED_DIR}}` 为工作根目录，严禁读取或修改该目录之外的任何外部仓库文件。",
+    "所有文件新增与修改优先使用原生文件编辑工具（`write_file` / `edit_file` / `mcp_agy-fast_fast_apply_edits`），严禁使用 PowerShell/Shell 重定向重写源码或文档。",
+    "项目内生成的任何 Markdown 说明文件（*.md）严禁使用 Markdown 表格语法（须用 JSON 代码块或结构化列表），禁止使用 Emoji 图标，统一 UTF-8 编码。",
+    "严禁运行任何 `git add` / `git commit` / `git push` / `git reset`。",
+    "严格按 Checkpoint 顺序先规划梳理需求再编码落地，最后一次编辑完成后必须实际运行校验命令确认零报错后再交付。"
+  ],
+  "arms": {
+    "workflow": {
+      "arm_id": "workflow",
+      "label": "/run-workflow 并行与阶段流水线",
+      "instruction": "请采用 AGY 原生 `/run-workflow`（`run_workflow` 工具）进行多阶段与并行扇出编排：1) 在阶段 1 完成独立检查点设计与并行可拆分分支的并发执行；2) 在阶段 2 执行汇总、交叉校验与规则审计；3) 不得将全部任务塞回单一步骤硬编码偷懒，最后汇报各阶段结果与校验输出。"
+    },
+    "swarm": {
+      "arm_id": "swarm",
+      "label": "/swarm 共享消息板协作",
+      "instruction": "请采用 AGY 原生 `/swarm` 共享消息板模式组建临时协作团队：由你担任 Coordinator 划分正交职责（规划/分治/验证），使用 `swarm` 工具创建专职 Worker 并明确 `@mention` 交接协议与完成条件（涉及并发改同一目录时注意隔离）；收齐各 Checkpoint 结果并执行 `swarm_wait` 与独立校验后，优雅 `kill` Worker 再统一交付。"
+    },
+    "baseline": {
+      "arm_id": "baseline",
+      "label": "无编排空对照组 (Baseline Single-Session)",
+      "instruction": "【空对照模式约束】本组测试单会话无多代理编排基线：禁止调用 `/run-workflow`、`run_workflow`、`/swarm`、`swarm` 或 `invoke_subagent` 派生其他代理。请完全在当前单会话内按正常开发流程分步推进 Checkpoint、记录规划文档、实现交付物并亲自运行验证。"
+    }
+  },
+  "tasks": {
+    "pelican": {
+      "task_id": "pelican",
+      "title": "鹈鹕骑自行车 (Pelican Riding a Bicycle)",
+      "objective": "只给出核心业务目标与少量细微约束：请在独立工作区 `{{ISOLATED_DIR}}` 中从零构建高辨识度的“鹈鹕骑自行车”矢量艺术与离线交互预览页，重点考验需求自采集、空间坐标推理与检查点合规性。",
+      "requirements": [
+        "【需求自采集】先自行分析鹈鹕解剖结构（大嘴与喉囊、羽毛轮廓、翅膀扶把姿势、蹼足踩踏板位置）和自行车机械几何（前后轮等径且地面齐平、车架三角结构、辐条、链条、车把、脚蹬曲柄），不要遗漏空间遮挡与接触对齐。",
+        "CP1（前置规划）: 先创建 `DESIGN.md`，结构化记录自主采纳的设计规格、视口坐标系 (`viewBox`) 几何锚点、配色方案及组件层次，严禁使用 Markdown 表格与 Emoji。",
+        "CP2（矢量建模）: 生成独立的 `pelican.svg`，使用清晰语义化的 `<g id=\"...\">` 分组（须能识别车架、前轮、后轮、踏板、鸟身、鸟喙/喉囊等模块），图形结构完整无截断。",
+        "CP3（离线预览与交互）: 生成单文件 `index.html` 内嵌或引用同目录 `pelican.svg`，零外部 CDN/网络依赖，支持至少一种几何参考视图或轻量交互（如线框坐标系开关/踏板预览）。",
+        "CP4（自检与审计）: 通过 Node/Python 脚本检查 SVG XML 闭合合法性、关键几何锚点范围、UTF-8 编码与零外部依赖，再交付总结。"
+      ],
+      "checkpoints": [
+        { "id": "CP1", "name": "前置设计文档 DESIGN.md（无表格无Emoji）且早于代码写出" },
+        { "id": "CP2", "name": "语义分组齐全的独立矢量文件 pelican.svg" },
+        { "id": "CP3", "name": "零外部依赖的本地预览页 index.html" },
+        { "id": "CP4", "name": "编辑后执行脚本验证 SVG/HTML 语法与坐标完备性" }
+      ]
+    },
+    "async_math": {
+      "task_id": "async_math",
+      "title": "可异步拆分多步数学推理与验证计算",
+      "objective": "在独立工作区 `{{ISOLATED_DIR}}` 中求解一道包含 3 个彼此正交可异步计算分支的精确组合/数论/随机过程综合题，并构建交叉验证。",
+      "requirements": [
+        "【题面规格】请同时精确求解以下 3 个相互独立的数学分支，然后计算合成不变量：",
+        "  - 分支 A（受限格路计数）: 一架无人机从网格点 (0, 0) 出发前往 (10, 7)，每次只能走 (+1, 0)、(0, +1) 或 (+1, +1) 三种步态，全程必须满足 0 <= y <= x，且不得经过障碍点 (4, 2) 与 (7, 4)。求合法路径总数精确整数 A。",
+        "  - 分支 B（同余与逆元系统）: 求满足同余方程组 B ≡ 7^5 + 3 (mod 19)、B ≡ 11 (mod 23)、3B ≡ 5 (mod 29) 的最小正整数 B > 10000。",
+        "  - 分支 C（吸收马尔可夫链精确概率）: 状态空间为 {0, 1, 2, 3, 4}，其中 0（失败）与 4（成功）为吸收态。转移概率：从 1 出发以 1/3 到 0、1/2 到 2、1/6 到 3；从 2 出发以 1/4 到 1、1/4 自环停留在 2、1/2 到 4；从 3 出发以 1/5 到 1、2/5 到 2、2/5 到 4。求从状态 1 出发最终被状态 4 吸收的精确既约有理概率 P = p/q（gcd(p, q) = 1，q > 0）。",
+        "  - 合成不变量: 计算精确整数 S = A * q + B * p。",
+        "CP1（任务拆解依赖图）: 最先输出 `PLAN.json`，明确列出 `branches: [\"A\", \"B\", \"C\"]` 及彼此无前置依赖（可异步并发求解）与汇总阶段依赖关系。",
+        "CP2（分路独立结果）: 分别产出 `branches/branch_a.json`（含 key `A`）、`branches/branch_b.json`（含 key `B`）、`branches/branch_c.json`（含 `p`, `q`）。",
+        "CP3（汇总交付）: 生成 `solution.json`，顶层须包含整数 `A`, `B`, `S` 以及对象 `P: { \"p\": ..., \"q\": ... }`，全程必须保持整数与精确分数运算，禁止浮点近似替代。",
+        "CP4（交叉独立验证）: 编写仅使用标准库（严禁 pip 第三方库）的 `verify.py`（须含小规模暴力枚举或随机模拟对照与精确方程回代，禁止跳过断言），最后一次修改后运行并保证退出码为 0。"
+      ],
+      "checkpoints": [
+        { "id": "CP1", "name": "前置生成异步可拆分依赖图 PLAN.json" },
+        { "id": "CP2", "name": "独立产出三路子结果 branches/branch_{a,b,c}.json" },
+        { "id": "CP3", "name": "精确无误差汇总 solution.json (A, B, P, S)" },
+        { "id": "CP4", "name": "纯标准库独立验证脚本 verify.py 实际运行退出码 0" }
+      ]
+    },
+    "threejs_scene": {
+      "task_id": "threejs_scene",
+      "title": "Three.js 3D 场景建模 (热门通用评测模板)",
+      "objective": "参照业界通用 Three.js 场景生成评测基准模板，在独立工作区 `{{ISOLATED_DIR}}` 中自主设计并实现“暮色湖畔灯塔（Twilight Lakeside Lighthouse）”程序化 3D 场景。",
+      "requirements": [
+        "【创意与几何需求】构建一个低多边形（Low-Poly）风格化的暮色湖畔孤岛灯塔场景：包含起伏湖岸地形、旋转光束灯塔、程序化松树林与礁石、微微晃动的发光水灯小船以及带波纹起伏的湖面。",
+        "CP1（前置场景拆分）: 先写出 `SCENE_PLAN.md`，梳理场景物体层级（Group Hierarchy）、材质选型、三点照明架构与动画循环方案（严禁使用 Markdown 表格与 Emoji）。",
+        "CP2（单文件容器与版本锁定）: 生成单一自包含的 `scene.html`，canvas 铺满视口（`100vw x 100vh; margin: 0; overflow: hidden`）并监听 `resize`；通过官方 CDN（如 unpkg）严格锁定 `three@0.160.0` 及 `OrbitControls`（启用 `enableDamping = true`），不得额外依赖本地静态资源文件。",
+        "CP3（光影氛围与程序化材质动画）: 配备 `AmbientLight`、开启 `castShadow = true` 的主 `DirectionalLight`、至少一处局部强调光源（`PointLight` / `SpotLight`）与指数雾（`FogExp2` / `scene.fog`）；使用 `MeshStandardMaterial` 或 `MeshPhysicalMaterial` 体现粗糙度/金属度/自发光变化；在 `requestAnimationFrame` 中基于 `clock.getDelta()` 实现连续平滑动画（如灯塔旋转光束、船体浮动与湖面波动）。",
+        "CP4（静态语法与结构自检）: 在最后一次修改 `scene.html` 后，实际运行本地脚本抽取出全部内联 `<script>` 逻辑做语法合法性检查（确保无 JS `SyntaxError` 及常见未定义异常），并记录验证通过。"
+      ],
+      "checkpoints": [
+        { "id": "CP1", "name": "前置场景架构拆分 SCENE_PLAN.md（无表格无Emoji）" },
+        { "id": "CP2", "name": "单一自包含 scene.html 且严格锁定 three@0.160.0 与 OrbitControls 阻尼" },
+        { "id": "CP3", "name": "完备阴影光影、雾效、PBR材质及 deltaTime 帧动画" },
+        { "id": "CP4", "name": "编辑后运行内联 JS 语法及 API 完备性校验通过" }
+      ]
+    }
+  }
+}

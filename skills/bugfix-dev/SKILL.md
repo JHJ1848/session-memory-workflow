@@ -10,4 +10,4 @@ description: "实施功能或诊断、修复缺陷时使用。核对现状和历
 3. **实施。** 保持现有调用、业务规则和数据兼容性，限于白名单。并发写入、异常处理和软删除等行为按[实施要点](references/implementation-and-verification.md)复核。代码只为关键约束和公共契约补充必要注释。
 4. **验证并交付。** 重跑原问题和相关路径，核对 Diff 及验收条件。优化要给前后对照。需要人工验证时给出操作和预期，部署或宿主验证另记结果。按项目要求独立审查，经用户确认后用 `memory-put` 归档。
 
-保留无关改动。发现超范围、关键不变量失效或现有证据无法区分根因时，回报证据再继续。通用约束见[工程原则](../../rules/engineering-principles.md)，复杂排障用[根因卡](references/root-cause-analysis-card.md)。
+保留无关改动。发现超范围、关键不变量失效或现有证据无法区分根因时，回报证据再继续。通用约束见[工程原则](../../rules/engineering-principles.md)，复杂排障用[根因卡](references/root-cause-analysis-card.md)，多任务编排见 [session-memory-workflow](../session-memory-workflow/SKILL.md)。

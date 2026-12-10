@@ -14,7 +14,7 @@
  *    - dirs : skills, rules, scripts, templates, references, config, contracts, hooks, assets, .claude-plugin
  *    - files: plugin.json, hooks.json, marketplace.json, SKILL.md, README.md, LICENSE
  * 3. 插件健康校验 (Validation):
- *    - 验证合并后全部核心 Skills（含 task-loop, session-control, subagent, init, new-session, memory-get, memory-put, memory-init, project-memory 等）;
+ *    - 验证合并后全部 15 个核心 Skills（含 session-memory-workflow, session-control, subagent, init, session-init, new-session, rebuild-session, memory-get, memory-put, memory-init, project-memory 等）;
  *    - 验证 2 大核心 Hook (session-context-injector, allowlist-safety-gate);
  *    - 若系统已安装 agy CLI，尝试调用 agy plugin validate 进行官方验证。
  *
@@ -35,15 +35,16 @@ const COPY_DIRS = [
 ];
 const COPY_FILES = ['plugin.json', 'hooks.json', 'marketplace.json', 'SKILL.md', 'README.md', 'LICENSE'];
 const REQUIRED_SKILLS = [
-  'task-loop', 'session-control', 'subagent', 'init', 'session-init',
-  'new-session', 'rebuild-session', 'create-task', 'discuss',
-  'workflow', 'explore', 'bugfix-dev',
+  'session-memory-workflow', 'session-control', 'subagent', 'init', 'session-init',
+  'new-session', 'rebuild-session', 'discuss',
+  'explore', 'bugfix-dev',
   'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
 ];
 const LEGACY_PLUGIN_OWNED_SKILLS = [
-  'hook', 'task-loop', 'session-control', 'subagent', 'init', 'session-init',
-  'new-session', 'rebuild-session', 'create-task', 'discuss',
-  'workflow', 'explore', 'bugfix-dev',
+  'hook', 'task-loop', 'workflow', 'create-task',
+  'session-memory-workflow', 'session-control', 'subagent', 'init', 'session-init',
+  'new-session', 'rebuild-session', 'discuss',
+  'explore', 'bugfix-dev',
   'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
 ];
 const JUNK_ENTRY_NAMES = new Set(['__pycache__', '.idea', '.DS_Store', 'tests']);
@@ -224,7 +225,7 @@ function validateInstalledPlugin(dest) {
     }
   }
 
-  // 3. 验证 5 大 Skills
+  // 3. 验证全部 15 个 Skills
   for (const skill of REQUIRED_SKILLS) {
     const skillMd = path.join(dest, 'skills', skill, 'SKILL.md');
     if (!fs.existsSync(skillMd)) {

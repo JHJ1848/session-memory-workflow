@@ -190,10 +190,11 @@ function runParityTests() {
     console.log('  Testing enforce_allowlist Hook parity...');
     const cleanEnv = { TASK_LOOP_ALLOWLIST: '' };
 
-    function runAllowlistCheck(label, payloadObj, expectedDecision, expectedReasonSubstr = null) {
+    function runAllowlistCheck(label, payloadObj, expectedDecision, expectedReasonSubstr = null, extraEnv = {}) {
       const payloadStr = JSON.stringify(payloadObj);
-      const nodeRes = runNode('scripts/hooks/enforce_allowlist.js', [], payloadStr, cleanEnv);
-      const pyRes = runPython('scripts/hooks/enforce_allowlist.py', [], payloadStr, cleanEnv);
+      const runEnv = Object.assign({}, cleanEnv, extraEnv);
+      const nodeRes = runNode('scripts/hooks/enforce_allowlist.js', [], payloadStr, runEnv);
+      const pyRes = runPython('scripts/hooks/enforce_allowlist.py', [], payloadStr, runEnv);
       assert.strictEqual(nodeRes.code, 0, `${label}: Node should exit code 0`);
       assert.strictEqual(pyRes.code, 0, `${label}: Python should exit code 0`);
 
@@ -216,7 +217,7 @@ function runParityTests() {
       }
     }
 
-    // 2.1 registered main (allow)
+    // 2.1 registered main (allow governance doc & default allow direct business write)
     runAllowlistCheck(
       'registered main (allow)',
       {
@@ -229,6 +230,34 @@ function runParityTests() {
         }
       },
       'allow'
+    );
+    runAllowlistCheck(
+      'registered main direct business write (default allow)',
+      {
+        vendor: 'antigravity',
+        conversationId: 'main-thread-uuid-1234',
+        workspacePaths: [fixtureDir],
+        toolCall: {
+          name: 'write_file',
+          args: { Path: path.join(fixtureDir, 'src', 'forbidden.js'), Content: '// direct' }
+        }
+      },
+      'allow'
+    );
+    runAllowlistCheck(
+      'registered main business write (strict deny)',
+      {
+        vendor: 'antigravity',
+        conversationId: 'main-thread-uuid-1234',
+        workspacePaths: [fixtureDir],
+        toolCall: {
+          name: 'write_file',
+          args: { Path: path.join(fixtureDir, 'src', 'forbidden.js'), Content: '// direct' }
+        }
+      },
+      'deny',
+      '主会话硬性治理红线',
+      { TASK_LOOP_STRICT_GATE: '1' }
     );
 
     // 2.2 registered topic + allowlist (allow)
@@ -262,9 +291,22 @@ function runParityTests() {
       '不在当前任务白名单'
     );
 
-    // 2.4 unregistered session (deny)
+    // 2.4 unregistered session (/swarm / /run-workflow / invoke_subagent: default allow, strict deny)
     runAllowlistCheck(
-      'unregistered (deny)',
+      'unregistered /swarm worker (default allow)',
+      {
+        vendor: 'antigravity',
+        conversationId: 'unregistered-uuid-0000',
+        workspacePaths: [fixtureDir],
+        toolCall: {
+          name: 'write_file',
+          args: { Path: path.join(fixtureDir, 'src', 'forbidden.js'), Content: '// swarm' }
+        }
+      },
+      'allow'
+    );
+    runAllowlistCheck(
+      'unregistered (strict deny)',
       {
         vendor: 'antigravity',
         conversationId: 'unregistered-uuid-0000',
@@ -275,10 +317,11 @@ function runParityTests() {
         }
       },
       'deny',
-      'is missing, unregistered, or mismatched'
+      'is missing, unregistered, or mismatched',
+      { TASK_LOOP_STRICT_GATE: '1' }
     );
 
-    // 2.5 vendor mismatch (deny)
+    // 2.5 vendor mismatch (always deny)
     runAllowlistCheck(
       'vendor mismatch (deny)',
       {
@@ -294,9 +337,21 @@ function runParityTests() {
       'is missing, unregistered, or mismatched'
     );
 
-    // 2.6 missing session id (deny)
+    // 2.6 missing session id (default allow, strict deny)
     runAllowlistCheck(
-      'missing session id (deny)',
+      'missing session id (default allow)',
+      {
+        vendor: 'antigravity',
+        workspacePaths: [fixtureDir],
+        toolCall: {
+          name: 'write_to_file',
+          args: { TargetFile: path.join(fixtureDir, 'scripts', 'hooks', 'test.js') }
+        }
+      },
+      'allow'
+    );
+    runAllowlistCheck(
+      'missing session id (strict deny)',
       {
         vendor: 'antigravity',
         workspacePaths: [fixtureDir],
@@ -306,29 +361,69 @@ function runParityTests() {
         }
       },
       'deny',
-      'file writes require a registered session'
+      'file writes require a registered session',
+      { TASK_LOOP_STRICT_GATE: '1' }
     );
 
-    // 3. Parity Check: inject_session_context Hook Output Shape
+    // 2.7 active allowlist via TASK_LOOP_ALLOWLIST on AGY 2.0 tools (allow inside / deny outside)
+    runAllowlistCheck(
+      'active TASK_LOOP_ALLOWLIST fast_apply_edits (allow)',
+      {
+        vendor: 'antigravity',
+        conversationId: 'unregistered-uuid-0000',
+        workspacePaths: [fixtureDir],
+        toolCall: {
+          name: 'mcp_agy-fast_fast_apply_edits',
+          args: { cwd: fixtureDir, edits: [{ path: 'scripts/hooks/test.js' }] }
+        }
+      },
+      'allow',
+      null,
+      { TASK_LOOP_ALLOWLIST: JSON.stringify(['scripts/hooks/']) }
+    );
+    runAllowlistCheck(
+      'active TASK_LOOP_ALLOWLIST edit_file (deny)',
+      {
+        vendor: 'antigravity',
+        conversationId: 'unregistered-uuid-0000',
+        workspacePaths: [fixtureDir],
+        toolCall: {
+          name: 'edit_file',
+          args: { Path: path.join(fixtureDir, 'src', 'forbidden.js'), Target: 'a', Replacement: 'b' }
+        }
+      },
+      'deny',
+      'ALLOWLIST_EXPANSION_REQUEST',
+      { TASK_LOOP_ALLOWLIST: JSON.stringify(['scripts/hooks/']) }
+    );
+
+    // 3. Parity Check: inject_session_context Hook Output Shape (Main, Topic, Unregistered)
     console.log('  Testing inject_session_context Hook parity...');
-    const injectPayload = JSON.stringify({
-      vendor: 'antigravity',
-      conversationId: 'hook-topic-uuid-5678',
-      workspacePaths: [fixtureDir],
-      isTest: true
-    });
+    for (const convId of ['main-thread-uuid-1234', 'hook-topic-uuid-5678', 'unregistered-uuid-0000']) {
+      const injectPayload = JSON.stringify({
+        vendor: 'antigravity',
+        conversationId: convId,
+        workspacePaths: [fixtureDir],
+        invocationNum: 0,
+        isTest: true
+      });
 
-    const nodeInject = runNode('scripts/hooks/inject_session_context.js', [], injectPayload);
-    const pyInject = runPython('scripts/hooks/inject_session_context.py', [], injectPayload);
-    assert.strictEqual(nodeInject.code, 0);
-    assert.strictEqual(pyInject.code, 0);
+      const nodeInject = runNode('scripts/hooks/inject_session_context.js', [], injectPayload);
+      const pyInject = runPython('scripts/hooks/inject_session_context.py', [], injectPayload);
+      assert.strictEqual(nodeInject.code, 0);
+      assert.strictEqual(pyInject.code, 0);
 
-    const nodeInjectJson = JSON.parse(nodeInject.stdout);
-    const pyInjectJson = JSON.parse(pyInject.stdout);
-    assert.ok(Array.isArray(nodeInjectJson.injectSteps) && nodeInjectJson.injectSteps.length > 0);
-    assert.ok(Array.isArray(pyInjectJson.injectSteps) && pyInjectJson.injectSteps.length > 0);
-    assert.ok(nodeInjectJson.injectSteps[0].ephemeralMessage.includes('[Plugin: task-loop | 会话上下文感知]'));
-    assert.ok(pyInjectJson.injectSteps[0].ephemeralMessage.includes('[Plugin: task-loop | 会话上下文感知]'));
+      const nodeInjectJson = JSON.parse(nodeInject.stdout);
+      const pyInjectJson = JSON.parse(pyInject.stdout);
+      assert.ok(Array.isArray(nodeInjectJson.injectSteps) && nodeInjectJson.injectSteps.length > 0);
+      assert.ok(Array.isArray(pyInjectJson.injectSteps) && pyInjectJson.injectSteps.length > 0);
+      assert.strictEqual(
+        nodeInjectJson.injectSteps[0].ephemeralMessage,
+        pyInjectJson.injectSteps[0].ephemeralMessage,
+        `inject_session_context parity mismatch for ${convId}`
+      );
+      assert.ok(nodeInjectJson.injectSteps[0].ephemeralMessage.includes('[Plugin: task-loop | 会话上下文感知]'));
+    }
 
     // 4. Parity Check: find_project_sessions Output Structure
     console.log('  Testing find_project_sessions schema parity...');

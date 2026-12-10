@@ -25,30 +25,55 @@ function runNewSessionSkillTests() {
 
     const meta = parseMemoryDoc(sampleDoc, tmpWs);
     assert.strictEqual(meta.module_key, 'sample_topic');
-    assert.strictEqual(meta.title, '[sample_topic专题] 核心功能维护 & 记忆沉淀');
+    assert.strictEqual(meta.title, '[01]-[样本功能专题]');
     assert.ok(meta.allowlist.includes('src/sample/**/*'));
 
     // Test 2: createTopicMemoryDoc
     const createdDoc = createTopicMemoryDoc('brand_new', 'Brand New Topic', { wsRoot: tmpWs });
     assert.ok(fs.existsSync(createdDoc.docPath));
     const createdContent = fs.readFileSync(createdDoc.docPath, 'utf8');
-    assert.ok(createdContent.includes('# [专题受控记忆] Brand New Topic (brand_new)'));
+    assert.ok(createdContent.includes('# [专题受控记忆] [01]-[Brand New Topic] (brand_new)'));
 
-    // Test 3: provisionSingleDoc dry-run
+    // Test 3: provisionSingleDoc dry-run (with explicit sequence)
     const dryRes = provisionSingleDoc(sampleDoc, tmpWs, { dryRun: true });
     assert.strictEqual(dryRes.status, 'DRY_RUN');
     assert.strictEqual(dryRes.module_key, 'sample_topic');
+    assert.strictEqual(dryRes.title, '[01]-[样本功能专题]');
 
-    // Test 4: provisionAllMissing dry-run
+    const drySeqRes = provisionSingleDoc(sampleDoc, tmpWs, { dryRun: true, sequence: 100 });
+    assert.strictEqual(drySeqRes.title, '[100]-[样本功能专题]');
+
+    // Test 4: provisionAllMissing dry-run (incremental sequence without duplicates)
     const missingRes = provisionAllMissing(tmpWs, { dryRun: true });
-    assert.strictEqual(missingRes.count, 2); // sample_topic.md and brand_new.md
+    assert.strictEqual(missingRes.count, 2); // brand_new.md and sample_topic.md
+    assert.deepStrictEqual(
+      missingRes.results.map(r => r.title),
+      ['[01]-[Brand New Topic]', '[02]-[样本功能专题]']
+    );
 
     // Test 5: surveyMemoryDocsStatus safe survey
-    const { surveyMemoryDocsStatus } = require('../scripts/new_topic_session');
+    const { surveyMemoryDocsStatus, bindCurrentSession } = require('../scripts/new_topic_session');
     const survey = surveyMemoryDocsStatus(tmpWs);
     assert.strictEqual(survey.allDocs.length, 2);
     assert.strictEqual(survey.missing.length, 2);
     assert.strictEqual(survey.aligned.length, 0);
+    assert.deepStrictEqual(
+      survey.allDocs.map(d => d.title),
+      ['[01]-[Brand New Topic]', '[02]-[样本功能专题]']
+    );
+
+    // Test 6: bindCurrentSession with explicit sequence & optional agy_conversation_service sync
+    const synced = [];
+    const boundRes = bindCurrentSession('sample_topic', null, '11111111-1111-1111-1111-111111111111', tmpWs, {
+      vendor: 'antigravity',
+      sequence: 12,
+      syncTitles: true,
+      conversationService: { updateConversation: (id, patch) => synced.push({ id, patch }) }
+    });
+    assert.strictEqual(boundRes.status, 'BOUND');
+    assert.strictEqual(boundRes.title, '[12]-[样本功能专题]');
+    assert.strictEqual(synced.length, 1);
+    assert.strictEqual(synced[0].patch.title, '[12]-[样本功能专题]');
 
     // Codex creates through Desktop create_thread; this path only emits a request template.
     const { spawnRootConversation } = require('../scripts/new_topic_session');

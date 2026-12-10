@@ -18,7 +18,13 @@ import shutil
 import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts", "hooks")))
-from resolve_or_create_session import process_payload, normalize_topic_key
+from resolve_or_create_session import (
+    KNOWN_TOPICS,
+    allocate_sequence,
+    normalize_topic_key,
+    process_payload,
+    resolve_topic_title,
+)
 
 
 class TestSessionProvisionerHook(unittest.TestCase):
@@ -28,26 +34,27 @@ class TestSessionProvisionerHook(unittest.TestCase):
         self.agent_dir = os.path.join(self.temp_dir, ".agents", "task-loop")
         os.makedirs(self.agent_dir, exist_ok=True)
 
-        sessions_data = {
+        self.sessions_data = {
             "schema_version": 1,
             "main_thread_id": "11111111-1111-1111-1111-111111111111",
             "sessions": [
                 {
                     "session_id": "11111111-1111-1111-1111-111111111111",
-                    "title": "[主会话] 任务编排 & 治理中枢",
+                    "title": "[00]-[主会话]",
                     "is_main": True,
                     "archived": False
                 },
                 {
                     "session_id": "22222222-2222-2222-2222-222222222222",
-                    "title": "[钩子专题] Hooks体系 & 状态拦截",
+                    "title": "[01]-[钩子专题]",
+                    "module_key": "hook",
                     "is_main": False,
                     "archived": False,
                     "memory_docs": ["docs/memory/hook.md"]
                 },
                 {
                     "session_id": "33333333-3333-3333-3333-333333333333",
-                    "title": "[历史专题] 旧版会话",
+                    "title": "[02]-[历史专题]",
                     "is_main": False,
                     "archived": True,
                     "archived_at": "2026-08-20T00:00:00Z"
@@ -56,18 +63,18 @@ class TestSessionProvisionerHook(unittest.TestCase):
             "modules": {
                 "hook": {
                     "session_id": "22222222-2222-2222-2222-222222222222",
-                    "title": "[钩子专题] Hooks体系 & 状态拦截",
+                    "title": "[01]-[钩子专题]",
                     "archived": False
                 },
                 "legacy": {
                     "session_id": "33333333-3333-3333-3333-333333333333",
-                    "title": "[历史专题] 旧版会话",
+                    "title": "[02]-[历史专题]",
                     "archived": True
                 }
             }
         }
         with open(os.path.join(self.agent_dir, "sessions.json"), "w", encoding="utf-8") as f:
-            json.dump(sessions_data, f, indent=2)
+            json.dump(self.sessions_data, f, indent=2)
 
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
@@ -76,6 +83,14 @@ class TestSessionProvisionerHook(unittest.TestCase):
         self.assertEqual(normalize_topic_key("topic:hook"), "hook")
         self.assertEqual(normalize_topic_key("module:session"), "session_control")
         self.assertEqual(normalize_topic_key("SUBAGENT"), "subagent")
+        self.assertEqual(resolve_topic_title("main", {}, self.sessions_data), "[00]-[主会话]")
+        self.assertEqual(resolve_topic_title("hook", KNOWN_TOPICS["hook"], self.sessions_data), "[01]-[钩子专题]")
+        self.assertEqual(resolve_topic_title("subagent", KNOWN_TOPICS["subagent"], self.sessions_data), "[02]-[子代理专题]")
+        self.assertEqual(
+            allocate_sequence("dispatch", {"modules": {"hook": {"title": "[01]-[钩子专题]", "archived": False}, "subagent": {"title": "[02]-[子代理专题]", "archived": False}}}),
+            3,
+        )
+        self.assertEqual(resolve_topic_title("hook", KNOWN_TOPICS["hook"], self.sessions_data, {"sequence": 100}), "[100]-[钩子专题]")
 
     def test_valid_uuid_allow(self):
         payload = {

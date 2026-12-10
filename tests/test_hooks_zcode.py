@@ -98,7 +98,7 @@ def test_gate_deny_and_allow():
             deny_payload = {
                 "session_id": "sess_gate1",
                 "tool_name": "Edit",
-                "tool_input": {"file_path": os.path.join(ws, "README.md")},
+                "tool_input": {"file_path": os.path.join(ws, "config", "secret.json")},
                 "cwd": ws,
             }
             out = gate_adapter.process_payload(deny_payload, env={})
@@ -110,7 +110,7 @@ def test_gate_deny_and_allow():
             )
             assert allow_out == {}
 
-            unregistered_out = gate_adapter.process_payload(
+            unregistered_in_allow = gate_adapter.process_payload(
                 {
                     **deny_payload,
                     "session_id": "sess_unregistered",
@@ -118,7 +118,17 @@ def test_gate_deny_and_allow():
                 },
                 env={},
             )
-            assert unregistered_out["hookSpecificOutput"]["permissionDecision"] == "deny"
+            assert unregistered_in_allow == {}
+
+            unregistered_strict = gate_adapter.process_payload(
+                {
+                    **deny_payload,
+                    "session_id": "sess_unregistered",
+                    "tool_input": {"file_path": os.path.join(ws, "src", "app.js")},
+                },
+                env={"TASK_LOOP_STRICT_GATE": "1"},
+            )
+            assert unregistered_strict["hookSpecificOutput"]["permissionDecision"] == "deny"
 
             read_out = gate_adapter.process_payload({**deny_payload, "tool_name": "Read"}, env={})
             assert read_out == {}

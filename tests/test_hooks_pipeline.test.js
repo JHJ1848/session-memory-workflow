@@ -135,19 +135,29 @@ function runHooksPipelineTests() {
       encoding: 'utf8'
     });
     const mainResult = JSON.parse(mainOutput);
+    const mainMsg = mainResult.injectSteps[0].ephemeralMessage;
     assert.ok(mainResult.injectSteps && mainResult.injectSteps.length > 0, 'Main session should inject');
-    assert.ok(mainResult.injectSteps[0].ephemeralMessage.includes('主会话'), 'Main session should be recognized as main');
-    assert.strictEqual(
-      mainResult.injectSteps[0].ephemeralMessage.includes('专题强制收尾与反向汇报契约'),
-      false,
-      'Main session must NEVER inject wrapup contract (prevent self-send infinite loop)'
-    );
+    assert.ok(mainMsg.includes('身份: 主会话 (Main Thread)'), 'Main session should be recognized as main');
+    assert.ok(mainMsg.includes('docs/memory/hook.md') || mainMsg.includes('主会话'), 'Main session should carry static identity');
     assert.ok(
-      mainResult.injectSteps[0].ephemeralMessage.includes('Raw User Natural Language - Scoped') &&
-      mainResult.injectSteps[0].ephemeralMessage.includes('Multimodal Visual Assets') &&
-      mainResult.injectSteps[0].ephemeralMessage.includes('Context Reset & Preceding Job Cutoff'),
-      'Main session rules must include raw user natural language, multimodal assets, and context reset rules'
+      mainMsg.includes('session-memory-workflow') &&
+      mainMsg.includes('/run-workflow') &&
+      mainMsg.includes('/swarm'),
+      'Main session rules must recommend multi-orchestration routes'
     );
+    assert.strictEqual(mainMsg.includes('Turn #'), false, 'KV Cache protection: must not inject Turn #N');
+    assert.strictEqual(mainMsg.includes('专题集群态势:'), false, 'KV Cache protection: must not inject dynamic fleet overview');
+    assert.strictEqual(
+      mainMsg.includes('专题协作收尾与回传建议'),
+      false,
+      'Main session must NEVER inject topic wrapup advice (prevent self-send infinite loop)'
+    );
+    assert.strictEqual(
+      mainMsg.includes('严禁主会话自身直接编辑模块业务代码'),
+      false,
+      'Main session rules must no longer prohibit direct edits'
+    );
+    assert.ok(mainMsg.length <= 350, `Main hook injection must stay <= 350 chars, got ${mainMsg.length}`);
 
     // 1.4 Test ZCode adapter ignores AGY UUID sessions
     // 本用例验证「宿主厂商未声明」分支，故必须显式剥离宿主环境变量：在 Claude Code 等宿主内运行时
@@ -207,9 +217,13 @@ function runHooksPipelineTests() {
       encoding: 'utf8'
     });
     const topicResult = JSON.parse(topicOutput);
+    const topicMsg = topicResult.injectSteps[0].ephemeralMessage;
     assert.ok(topicResult.injectSteps && topicResult.injectSteps.length > 0, 'Topic session should inject');
-    assert.ok(topicResult.injectSteps[0].ephemeralMessage.includes('专题强制收尾与反向汇报契约'), 'Topic session should receive wrapup contract');
-    assert.ok(topicResult.injectSteps[0].ephemeralMessage.includes('send_message(recipient='), 'Topic session wrapup contract should include send_message instruction');
+    assert.ok(topicMsg.includes('身份: 专题会话 (Topic Session)'), 'Topic session must carry concise static role identity');
+    assert.ok(topicMsg.includes('无阻塞派单时可直接协助本领域'), 'Topic session should receive direct collaboration guidance');
+    assert.ok(topicMsg.includes('send_message(recipient='), 'Topic session should include send_message instruction');
+    assert.strictEqual(topicMsg.includes('Turn #'), false, 'KV Cache protection: topic hook must not inject Turn #N');
+    assert.ok(topicMsg.length <= 350, `Topic hook injection must stay <= 350 chars, got ${topicMsg.length}`);
 
     // 2. Test enforce_allowlist.js with allowed file
     const mockAllowedToolUse = JSON.stringify({
@@ -236,8 +250,7 @@ function runHooksPipelineTests() {
     for (const vendorCase of [
       { vendor: 'codex', conversationId: MOCK_CODEX_ID },
       { vendor: 'unknown-vendor', conversationId: MOCK_TOPIC_ID },
-      { vendor: 'zcode', conversationId: MOCK_TOPIC_ID },
-      { vendor: 'antigravity', conversationId: '99999999-8888-7777-6666-555555555555' }
+      { vendor: 'zcode', conversationId: MOCK_TOPIC_ID }
     ]) {
       const denied = JSON.parse(execSync(`node "${allowlistScript}"`, {
         input: JSON.stringify({ ...vendorCase, toolCall: { name: 'replace_file_content', args: { TargetFile: 'SKILL.md' } }, workspacePaths: [sandboxDir] }),
@@ -246,8 +259,30 @@ function runHooksPipelineTests() {
       assert.strictEqual(denied.decision, 'deny', `${vendorCase.vendor} file write should be denied`);
     }
 
-    // 3. Test enforce_allowlist.js with disallowed file (Main Thread Explore-Only Gate)
-    const mockDisallowedToolUse = JSON.stringify({
+    // Unregistered AGY session without active allowlist -> allowed in default mode, denied in strict mode
+    const unregSwarmPayload = JSON.stringify({
+      vendor: 'antigravity',
+      conversationId: MOCK_UNREGISTERED_ID,
+      toolCall: { name: 'replace_file_content', args: { TargetFile: 'SKILL.md' } },
+      workspacePaths: [sandboxDir]
+    });
+    assert.strictEqual(
+      JSON.parse(execSync(`node "${allowlistScript}"`, { input: unregSwarmPayload, encoding: 'utf8' })).decision,
+      'allow',
+      'Unregistered AGY session without active allowlist should be allowed in default mode'
+    );
+    assert.strictEqual(
+      JSON.parse(execSync(`node "${allowlistScript}"`, {
+        input: unregSwarmPayload,
+        encoding: 'utf8',
+        env: Object.assign({}, process.env, { TASK_LOOP_STRICT_GATE: '1' })
+      })).decision,
+      'deny',
+      'Unregistered AGY session should be denied under TASK_LOOP_STRICT_GATE=1'
+    );
+
+    // 3. Test enforce_allowlist.js with Main Thread direct business edit (default allow vs strict deny)
+    const mockMainBizToolUse = JSON.stringify({
       vendor: 'antigravity',
       conversationId: MOCK_MAIN_ID,
       toolCall: {
@@ -259,12 +294,19 @@ function runHooksPipelineTests() {
       workspacePaths: [sandboxDir]
     });
 
-    const allowlistOutput2 = execSync(`node "${allowlistScript}"`, {
-      input: mockDisallowedToolUse,
+    const mainDefaultResult = JSON.parse(execSync(`node "${allowlistScript}"`, {
+      input: mockMainBizToolUse,
       encoding: 'utf8'
+    }));
+    assert.strictEqual(mainDefaultResult.decision, 'allow', 'Main thread direct edit should be allowed in default mode');
+
+    const allowlistOutput2 = execSync(`node "${allowlistScript}"`, {
+      input: mockMainBizToolUse,
+      encoding: 'utf8',
+      env: Object.assign({}, process.env, { TASK_LOOP_STRICT_GATE: '1' })
     });
     const allowResult2 = JSON.parse(allowlistOutput2);
-    assert.strictEqual(allowResult2.decision, 'deny', 'Unauthorized file should be denied');
+    assert.strictEqual(allowResult2.decision, 'deny', 'Main thread business edit should be denied under TASK_LOOP_STRICT_GATE=1');
     assert.ok(
       allowResult2.reason.includes('Allowlist') ||
       allowResult2.reason.includes('白名单') ||
@@ -382,21 +424,31 @@ function runHooksPipelineTests() {
       fs.rmSync(bareSandbox, { recursive: true, force: true });
     }
 
-    // 6c. 已接入工作区内的未注册会话仍是 fail-closed
+    // 6c. 已接入工作区内的未注册会话默认放行 (/swarm / /run-workflow / invoke_subagent)，严格模式 TASK_LOOP_STRICT_GATE=1 下 fail-closed
+    const unregWritePayload = {
+      vendor: 'antigravity', conversationId: MOCK_UNREGISTERED_ID,
+      toolCall: { name: 'write_to_file', args: { TargetFile: path.join(sandboxDir, 'src', 'a.js') } },
+      workspacePaths: [sandboxDir]
+    };
     assert.strictEqual(
-      runGate({
-        vendor: 'antigravity', conversationId: MOCK_UNREGISTERED_ID,
-        toolCall: { name: 'write_to_file', args: { TargetFile: path.join(sandboxDir, 'src', 'a.js') } },
-        workspacePaths: [sandboxDir]
-      }).decision,
+      runGate(unregWritePayload).decision,
+      'allow',
+      'Unregistered session inside initialized workspace without active allowlist must be allowed in default mode'
+    );
+    assert.strictEqual(
+      JSON.parse(execSync(`node "${allowlistScript}"`, {
+        input: JSON.stringify(unregWritePayload),
+        encoding: 'utf8',
+        env: Object.assign({}, process.env, { TASK_LOOP_STRICT_GATE: '1' })
+      })).decision,
       'deny',
-      'Fail-closed for unregistered sessions inside an initialized workspace must be preserved'
+      'Strict fail-closed for unregistered sessions inside initialized workspace must be preserved when TASK_LOOP_STRICT_GATE=1'
     );
 
     if (prevAllowlist6 === undefined) delete process.env.TASK_LOOP_ALLOWLIST;
     else process.env.TASK_LOOP_ALLOWLIST = prevAllowlist6;
 
-    // 7. AGY hooks.json real CLI flow (--vendor antigravity + hookEventName + cwd + write_file/edit_file)
+    // 7. AGY hooks.json real CLI flow (--vendor antigravity + hookEventName + cwd + write_file/edit_file/fast_apply_edits)
     const agyHooksCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'hooks.json'), 'utf8'));
     const agyPreInvOut = JSON.parse(execSync(`node "${injectScript}" --vendor antigravity`, {
       input: JSON.stringify({
@@ -413,6 +465,19 @@ function runHooksPipelineTests() {
     assert.ok(Array.isArray(agyPreInvOut.injectSteps) && agyPreInvOut.injectSteps.length === 1, 'hooks.json --vendor antigravity must emit AGY injectSteps even under inherited CLAUDECODE env');
     assert.ok(agyHooksCfg['allowlist-safety-gate'].PreToolUse[0].matcher.includes('write_file'));
     assert.ok(agyHooksCfg['allowlist-safety-gate'].PreToolUse[0].matcher.includes('edit_file'));
+    const agyMainWriteDefault = JSON.parse(execSync(`node "${allowlistScript}" --vendor antigravity`, {
+      input: JSON.stringify({
+        conversationId: MOCK_MAIN_ID,
+        workspacePaths: [sandboxDir],
+        cwd: sandboxDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { name: 'write_file', args: { Path: path.join(sandboxDir, 'src', 'allowed_direct.js'), Content: '// x' } }
+      }),
+      encoding: 'utf8',
+      env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1' })
+    }));
+    assert.strictEqual(agyMainWriteDefault.decision, 'allow');
+
     const agyWriteGateOut = JSON.parse(execSync(`node "${allowlistScript}" --vendor antigravity`, {
       input: JSON.stringify({
         conversationId: MOCK_MAIN_ID,
@@ -422,10 +487,27 @@ function runHooksPipelineTests() {
         toolCall: { name: 'write_file', args: { Path: path.join(sandboxDir, 'src', 'blocked.js'), Content: '// x' } }
       }),
       encoding: 'utf8',
-      env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1' })
+      env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1', TASK_LOOP_STRICT_GATE: '1' })
     }));
     assert.strictEqual(agyWriteGateOut.decision, 'deny');
     assert.strictEqual(agyWriteGateOut.hookSpecificOutput, undefined);
+
+    const agyScopedDeny = JSON.parse(execSync(`node "${allowlistScript}" --vendor antigravity`, {
+      input: JSON.stringify({
+        conversationId: MOCK_TOPIC_ID,
+        workspacePaths: [sandboxDir],
+        cwd: sandboxDir,
+        hookEventName: 'PreToolUse',
+        toolCall: {
+          name: 'mcp_agy-fast_fast_apply_edits',
+          args: { cwd: sandboxDir, edits: [{ path: 'src/blocked_by_allowlist.js' }] }
+        }
+      }),
+      encoding: 'utf8',
+      env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1', TASK_LOOP_ALLOWLIST: JSON.stringify(['scripts/hooks/']) })
+    }));
+    assert.strictEqual(agyScopedDeny.decision, 'deny');
+    assert.ok(agyScopedDeny.reason.includes('ALLOWLIST_EXPANSION_REQUEST'));
 
     console.log('Node.js Hooks Pipeline Tests PASSED!');
   } finally {
