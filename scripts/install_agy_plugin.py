@@ -179,7 +179,7 @@ def strip_junk(directory):
     return removed
 
 
-def validate_installed_plugin(dest):
+def validate_installed_plugin(dest, expected_name='session-memory-workflow'):
     issues = []
 
     # 1. 验证 manifest
@@ -189,8 +189,8 @@ def validate_installed_plugin(dest):
     else:
         try:
             manifest = read_json(manifest_path)
-            if manifest.get('name') != 'task-loop':
-                issues.append(f"plugin.json name 异常: {manifest.get('name')}")
+            if manifest.get('name') != expected_name:
+                issues.append(f"plugin.json name 异常: {manifest.get('name')} (预期 {expected_name})")
         except Exception as e:
             issues.append(f"plugin.json 语法损坏: {str(e)}")
 
@@ -297,12 +297,12 @@ def install_agy_plugin(options=None):
             f"- 来源仓库: {root}",
             f"- 安装目标: {dest}",
             f"- 安装时间: {stamp}",
-            '- 刷新方式: 在 task-loop 仓库根目录下重新运行 python scripts/install_agy_plugin.py 即可覆盖更新。',
+            f"- 刷新方式: 在 {plugin_name} 仓库根目录下重新运行 python scripts/install_agy_plugin.py 即可覆盖更新。",
             ''
         ]))
 
     # 4. 健康验证
-    validation = validate_installed_plugin(dest)
+    validation = validate_installed_plugin(dest, plugin_name)
 
     # 5. 尝试运行 agy CLI validate (可选)
     agy_cli_result = None
@@ -375,7 +375,7 @@ def print_report(res):
     if res['agyCliResult'] and res['agyCliResult'].get('available'):
         print(f"  ✔ agy CLI validate 响应: Exit Code {res['agyCliResult']['exitCode']}")
 
-    print('\n[生效提示]: 新开会话或在 Antigravity 中重新载入即可立即使用 task-loop 插件！')
+    print(f"\n[生效提示]: 新开会话或在 Antigravity 中重新载入即可立即使用 {res['pluginName']} 插件！")
 
 
 def main():

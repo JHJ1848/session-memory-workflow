@@ -202,7 +202,7 @@ function stripJunk(dir) {
   return removed;
 }
 
-function validateInstalledPlugin(dest) {
+function validateInstalledPlugin(dest, expectedName = 'session-memory-workflow') {
   const issues = [];
   
   // 1. 验证 manifest
@@ -212,7 +212,7 @@ function validateInstalledPlugin(dest) {
   } else {
     try {
       const manifest = readJson(manifestPath);
-      if (manifest.name !== 'task-loop') issues.push(`plugin.json name 异常: ${manifest.name}`);
+      if (manifest.name !== expectedName) issues.push(`plugin.json name 异常: ${manifest.name} (预期 ${expectedName})`);
     } catch (e) {
       issues.push(`plugin.json 语法损坏: ${e.message}`);
     }
@@ -331,13 +331,13 @@ function installAgyPlugin(options) {
       `- 来源仓库: ${root}`,
       `- 安装目标: ${dest}`,
       `- 安装时间: ${stamp}`,
-      '- 刷新方式: 在 task-loop 仓库根目录下重新运行 node scripts/install_agy_plugin.js 即可覆盖更新。'
+      `- 刷新方式: 在 ${pluginName} 仓库根目录下重新运行 node scripts/install_agy_plugin.js 即可覆盖更新。`
     ].join('\n') + '\n',
     'utf8'
   );
 
   // 4. 健康验证
-  const validation = validateInstalledPlugin(dest);
+  const validation = validateInstalledPlugin(dest, pluginName);
 
   // 5. 尝试运行 agy CLI validate (可选)
   let agyCliResult = null;
@@ -418,7 +418,7 @@ function printReport(res) {
     console.log(`  ✔ agy CLI validate 响应: Exit Code ${res.agyCliResult.exitCode}`);
   }
 
-  console.log('\n[生效提示]: 新开会话或在 Antigravity 中重新载入即可立即使用 task-loop 插件！');
+  console.log(`\n[生效提示]: 新开会话或在 Antigravity 中重新载入即可立即使用 ${res.pluginName} 插件！`);
 }
 
 function main() {
