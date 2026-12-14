@@ -185,8 +185,10 @@ function resolveWorkspaceRoot(workspacePaths) {
 
 function findSessionsRegistry(wsRoot) {
   const candidates = [
+    path.join(wsRoot, '.agents', 'session-memory-workflow', 'sessions.json'),
     path.join(wsRoot, '.agents', 'task-loop', 'sessions.json'),
     path.join(wsRoot, '.agents', 'sessions.json'),
+    path.join(process.cwd(), '.agents', 'session-memory-workflow', 'sessions.json'),
     path.join(process.cwd(), '.agents', 'task-loop', 'sessions.json')
   ];
   for (const c of candidates) {

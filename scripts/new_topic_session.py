@@ -322,30 +322,41 @@ def is_session_memory_workflow():
 
 def uses_managed_topic_memory(ws_root, options):
     """Codex 原位升级复用记忆模块的就绪判定，旧项目继续使用原建档路径。"""
-    if is_session_memory_workflow():
-        return True
     if detect_topic_vendor(os.environ, options.get("vendor")) != "codex":
         return False
     framework = PLUGIN_ROOT / "skills" / "project-memory" / "scripts" / "runtime" / "framework.js"
-    if not framework.is_file():
-        return False
     # ready 必须有受控注册块。这里只做入口筛选，完整校验仍由同一 Node 实现负责，
     # 让尚未接入项目记忆的旧项目保留纯 Python 建档能力。
     agents_files = (Path(ws_root) / ".agents/AGENTS.md", Path(ws_root) / "AGENTS.md")
-    if not any(file.is_file() and b"<!-- project-memory:index:start -->" in file.read_bytes()
-               for file in agents_files):
+    if framework.is_file() and any(
+        file.is_file() and b"<!-- project-memory:index:start -->" in file.read_bytes()
+        for file in agents_files
+    ):
+        try:
+            result = subprocess.run([
+                "node", "-e",
+                "process.stdout.write(JSON.stringify(require(process.argv[1]).inspectFramework(process.argv[2])))",
+                str(framework), os.path.abspath(ws_root),
+            ], capture_output=True, text=True, encoding="utf-8")
+        except OSError as error:
+            raise RuntimeError(f"受控项目记忆状态检查需要 Node.js: {error}") from error
+        if result.returncode != 0:
+            raise RuntimeError(f"项目记忆状态检查失败: {result.stderr.strip()}")
+        if json.loads(result.stdout).get("status") == "ready":
+            return True
+    # 未迁移的旧项目（已有 docs/MEMORY.md）保留纯 Python 建档，不调用 Node
+    if (Path(ws_root) / "docs" / "MEMORY.md").is_file():
+        return False
+    if not is_session_memory_workflow():
         return False
     try:
-        result = subprocess.run([
-            "node", "-e",
-            "process.stdout.write(JSON.stringify(require(process.argv[1]).inspectFramework(process.argv[2])))",
-            str(framework), os.path.abspath(ws_root),
-        ], capture_output=True, text=True, encoding="utf-8")
-    except OSError as error:
-        raise RuntimeError(f"受控项目记忆状态检查需要 Node.js: {error}") from error
-    if result.returncode != 0:
-        raise RuntimeError(f"项目记忆状态检查失败: {result.stderr.strip()}")
-    return json.loads(result.stdout).get("status") == "ready"
+        ver = subprocess.run(["node", "--version"], capture_output=True, text=True, encoding="utf-8")
+        match = re.fullmatch(r"v(\d+)\..+", (ver.stdout or "").strip())
+        if ver.returncode != 0 or not match or int(match.group(1)) < 20:
+            return False
+    except OSError:
+        return False
+    return True
 
 
 def detect_topic_vendor(env=None, explicit_vendor=None):
@@ -597,7 +608,7 @@ def _find_agentapi(env):
 def load_sessions_state(ws_root, vendor_override=None):
     # Schema v4: 仅读取当前宿主厂商分区 (跨版本兼容读, 其余厂商分区零接触)
     vendor = detect_topic_vendor(os.environ, vendor_override) or "antigravity"
-    sessions_path = os.path.join(ws_root, ".agents", "task-loop", "sessions.json")
+    sessions_path = os.path.join(state_store.resolve_state_dir(ws_root), "sessions.json")
     part = state_store.get_partition(sessions_path, vendor)
     base = {"schema_version": state_store.SCHEMA_VERSION, "vendor": vendor, "main_thread_id": None, "modules": {}, "sessions": []}
     if part:
@@ -607,7 +618,7 @@ def load_sessions_state(ws_root, vendor_override=None):
 
 def save_sessions_state(state, ws_root, vendor_override=None):
     # Schema v4: 只写当前宿主厂商分区 (读-改-写), 其余厂商分区零接触, 结构上杜绝跨厂商覆写
-    task_loop_dir = os.path.join(ws_root, ".agents", "task-loop")
+    task_loop_dir = state_store.resolve_state_dir(ws_root)
     os.makedirs(task_loop_dir, exist_ok=True)
 
     vendor = detect_topic_vendor(os.environ, vendor_override or state.get("vendor")) or "antigravity"

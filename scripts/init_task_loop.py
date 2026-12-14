@@ -266,7 +266,7 @@ def resolve_optimal_topic_title(doc, existing_modules=None, registry=None, targe
     # === Priority 1 (跨分区继承) ===
     sessions_data = options.get("sessions_data")
     if not sessions_data and ws_root:
-        sessions_file = os.path.join(ws_root, ".agents", "task-loop", "sessions.json")
+        sessions_file = os.path.join(state_store.resolve_state_dir(ws_root), "sessions.json")
         if os.path.exists(sessions_file):
             try:
                 sessions_data = state_store.read_json(sessions_file)
@@ -557,7 +557,7 @@ def survey_existing_sessions(ws_root, options=None):
             }
     else:
         try:
-            part = state_store.get_partition(os.path.join(ws_root, ".agents", "task-loop", "sessions.json"), target_vendor)
+            part = state_store.get_partition(os.path.join(state_store.resolve_state_dir(ws_root), "sessions.json"), target_vendor)
             persisted_main_id = part.get("main_thread_id") if part else None
             persistent_identity = state_store.session_identity(target_vendor, persisted_main_id)
             if persistent_identity and persistent_identity in unique_map:
@@ -629,7 +629,7 @@ def survey_existing_sessions(ws_root, options=None):
     # 让 is_main_candidate 的项排在最前
     suggestions.sort(key=lambda x: 0 if x.get("is_main_candidate") else 1)
 
-    sessions_path = os.path.join(ws_root, ".agents", "task-loop", "sessions.json")
+    sessions_path = os.path.join(state_store.resolve_state_dir(ws_root), "sessions.json")
     existing_modules = {}
     try:
         part = state_store.get_partition(sessions_path, current_vendor or "antigravity")
@@ -706,7 +706,7 @@ def init_task_loop(options=None):
     target_vendor = state_store.normalize_vendor(options.get("vendor")) or detect_current_vendor(options.get("env"), options.get("current_session") or options.get("currentSession")) or "antigravity"
     options["vendor"] = target_vendor
 
-    task_loop_dir = os.path.join(ws_root, ".agents", "task-loop")
+    task_loop_dir = state_store.resolve_state_dir(ws_root)
     sessions_path = os.path.join(task_loop_dir, "sessions.json")
     topics_path = os.path.join(task_loop_dir, "topics.json")
     todo_path = os.path.join(task_loop_dir, "todo.json")
@@ -1081,7 +1081,7 @@ def init_task_loop(options=None):
     result["session_tools"] = {
         "philosophy": "task-loop 以会话为一等公民: 主会话的角色是需求加工与派单, 实施必须派发至专题会话/子代理",
         "dispatch_order": [
-            f"1. 查 .agents/task-loop/sessions.{target_vendor}.json (或 sessions.json vendors.{target_vendor}) 寻找匹配专题, 优先复用",
+            f"1. 查 .agents/session-memory-workflow/sessions.{target_vendor}.json (或 sessions.json vendors.{target_vendor}) 寻找匹配专题, 优先复用",
             "2. 可续接专题 (resumable: true): 经当前宿主 SessionProvider send/resume 原语定向派单",
             "3. 不可续接专题 (resumable: false): 仅只读内省参考; 需要实施时经 new-session 重建本宿主原生专题",
             "4. 无匹配专题: /init 经 new-session / spawn Provider 主动拉起; Codex 无原生工具时保留 PENDING_CREATION 请求, 取得 formal threadId 后再 bind",

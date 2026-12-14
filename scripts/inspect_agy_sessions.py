@@ -62,6 +62,8 @@ def format_relative_time(date_iso: str) -> str:
 def load_registry_sessions(project_root: str):
     mapping = {}
     candidates = [
+        os.path.join(project_root, ".agents", "session-memory-workflow", "sessions.antigravity.json"),
+        os.path.join(project_root, ".agents", "session-memory-workflow", "sessions.json"),
         os.path.join(project_root, ".agents", "task-loop", "sessions.antigravity.json"),
         os.path.join(project_root, ".agents", "task-loop", "sessions.json")
     ]

@@ -219,8 +219,10 @@ def resolve_workspace_root(workspace_paths):
 
 def find_sessions_registry(ws_root):
     candidates = [
+        os.path.join(ws_root, ".agents", "session-memory-workflow", "sessions.json"),
         os.path.join(ws_root, ".agents", "task-loop", "sessions.json"),
         os.path.join(ws_root, ".agents", "sessions.json"),
+        os.path.join(os.getcwd(), ".agents", "session-memory-workflow", "sessions.json"),
         os.path.join(os.getcwd(), ".agents", "task-loop", "sessions.json")
     ]
     for c in candidates:

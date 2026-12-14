@@ -16,7 +16,9 @@ def preflight(todo_path: str = None, registry_path: str = None, policy_path: str
     root = Path(project_root).resolve()
     
     if not todo_path:
-        runtime = root / ".agents" / "task-loop"
+        runtime = root / ".agents" / "session-memory-workflow"
+        if not runtime.is_dir():
+            runtime = root / ".agents" / "task-loop"
         if not runtime.is_dir():
             runtime = root / ".codex" / "task-loop"
         todo_file = runtime / "todo.json"

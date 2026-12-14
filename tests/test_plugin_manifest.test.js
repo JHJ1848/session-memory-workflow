@@ -10,16 +10,16 @@ function runPluginManifestTests() {
   const pluginJsonPath = path.join(rootDir, 'plugin.json');
   assert.strictEqual(fs.existsSync(pluginJsonPath), true, 'plugin.json must exist at root');
   const pluginData = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf8'));
-  assert.strictEqual(pluginData.name, 'task-loop', 'plugin name must be task-loop');
+  assert.strictEqual(pluginData.name, 'session-memory-workflow', 'plugin name must be session-memory-workflow');
   assert.strictEqual(pluginData.version, RELEASE_VERSION, 'plugin version must match the release candidate');
   assert.ok(pluginData.capabilities, 'plugin must declare capabilities');
   assert.ok(pluginData.capabilities.skills.includes('skills/subagent'), 'AGY subagent skill must remain in the public plugin');
 
   // Root upgrade keeps task-loop@task-loop while the Codex-only experiment has a separate identity.
   for (const [relativePath, expectedName] of [
-    ['.codex-plugin/plugin.json', 'task-loop'],
-    ['.claude-plugin/plugin.json', 'task-loop'],
-    ['.zcode-plugin/plugin.json', 'task-loop'],
+    ['.codex-plugin/plugin.json', 'session-memory-workflow'],
+    ['.claude-plugin/plugin.json', 'session-memory-workflow'],
+    ['.zcode-plugin/plugin.json', 'session-memory-workflow'],
     ['.codex-plugin/session-memory-workflow/plugin.json', 'session-memory-workflow'],
   ]) {
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, relativePath), 'utf8'));
@@ -37,8 +37,8 @@ function runPluginManifestTests() {
     assert.strictEqual(marketplace.plugins[0].source, './', `${relativePath} must remain an in-place upgrade`);
   }
   const rootMarketplace = JSON.parse(fs.readFileSync(path.join(rootDir, 'marketplace.json'), 'utf8'));
-  assert.strictEqual(rootMarketplace.name, 'task-loop');
-  assert.strictEqual(rootMarketplace.plugins[0].name, 'task-loop');
+  assert.strictEqual(rootMarketplace.name, 'session-memory-workflow');
+  assert.strictEqual(rootMarketplace.plugins[0].name, 'session-memory-workflow');
   const subagentCodexPolicy = fs.readFileSync(path.join(rootDir, 'skills', 'subagent', 'agents', 'openai.yaml'), 'utf8');
   assert.ok(subagentCodexPolicy.includes('allow_implicit_invocation: false'), 'Codex must keep subagent explicit without changing AGY exposure');
   
@@ -122,7 +122,7 @@ function runPluginManifestTests() {
   assert.strictEqual(fs.existsSync(zcodeManifestPath), true, '.zcode-plugin/plugin.json must exist');
   const zcodeManifest = JSON.parse(fs.readFileSync(zcodeManifestPath, 'utf8'));
   assert.ok(/^[a-z0-9][a-z0-9._-]{0,127}$/.test(zcodeManifest.name), '.zcode-plugin name must satisfy the ZCode manifest regex');
-  assert.strictEqual(zcodeManifest.name, 'task-loop');
+  assert.strictEqual(zcodeManifest.name, 'session-memory-workflow');
   assert.ok(zcodeManifest.skills, '.zcode-plugin must declare skills component');
 
   const zcodeHooksPath = path.join(rootDir, 'hooks', 'hooks.json');

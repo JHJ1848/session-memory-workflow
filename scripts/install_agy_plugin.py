@@ -90,7 +90,7 @@ def detect_legacy_deadlocks(plugin_name, source_root=None, dest_root=None):
     home = os.path.expanduser('~')
 
     # 1. 旧版硬编码插件目录 (导致双副本死锁)
-    for legacy_name in {plugin_name, 'jiaohuan-dev'}:
+    for legacy_name in {plugin_name, 'task-loop', 'jiaohuan-dev'}:
         legacy_plugin_dir = os.path.join(home, '.gemini', 'antigravity', 'plugins', legacy_name)
         if os.path.exists(legacy_plugin_dir):
             deadlocks.append({
@@ -100,34 +100,39 @@ def detect_legacy_deadlocks(plugin_name, source_root=None, dest_root=None):
             })
 
     # 2. 旧版独立技能目录
-    legacy_skill_dir = os.path.join(home, '.gemini', 'config', 'skills', plugin_name)
-    if os.path.exists(legacy_skill_dir):
-        deadlocks.append({
-            'type': 'legacy_skill_dir',
-            'path': legacy_skill_dir,
-            'description': '历史旧版独立 Skill 目录 (可能覆盖插件内置技能，需清理)'
-        })
+    for legacy_skill_name in {plugin_name, 'task-loop', 'jiaohuan-dev'}:
+        legacy_skill_dir = os.path.join(home, '.gemini', 'config', 'skills', legacy_skill_name)
+        if os.path.exists(legacy_skill_dir):
+            deadlocks.append({
+                'type': 'legacy_skill_dir',
+                'path': legacy_skill_dir,
+                'description': f'历史旧版独立 Skill 目录 {legacy_skill_name} (可能覆盖插件内置技能，需清理)'
+            })
 
     if dest_root:
         return deadlocks
 
-    # 3. 已合入 task-loop 的旧 jiaohuan-dev 全局插件目录
-    legacy_merged_plugin = os.path.join(home, '.gemini', 'config', 'plugins', 'jiaohuan-dev')
-    if os.path.exists(legacy_merged_plugin):
-        deadlocks.append({
-            'type': 'legacy_merged_plugin',
-            'path': legacy_merged_plugin,
-            'description': '旧版 jiaohuan-dev 插件已合并进 task-loop，需清理以防冲突'
-        })
+    # 3. 已更名/合入 session-memory-workflow 的旧 task-loop 与 jiaohuan-dev 全局插件目录
+    for retired_plugin_name in ('task-loop', 'jiaohuan-dev'):
+        if retired_plugin_name == plugin_name:
+            continue
+        legacy_merged_plugin = os.path.join(home, '.gemini', 'config', 'plugins', retired_plugin_name)
+        if os.path.exists(legacy_merged_plugin):
+            deadlocks.append({
+                'type': 'legacy_merged_plugin',
+                'path': legacy_merged_plugin,
+                'description': f'旧版 {retired_plugin_name} 插件已统一更名/合并为 {plugin_name}，需清理以防 Hook/Skill 冲突'
+            })
 
     # 4. ~/.agents/plugins/ 与工作区 .agents/plugins/ 中的旧插件遮蔽副本
-    global_agents_plugin = os.path.join(home, '.agents', 'plugins', plugin_name)
-    if os.path.exists(global_agents_plugin):
-        deadlocks.append({
-            'type': 'legacy_agents_plugin',
-            'path': global_agents_plugin,
-            'description': '~/.agents/plugins 中的旧版插件副本 (会遮蔽 ~/.gemini/config/plugins，需清理)'
-        })
+    for shadow_name in {plugin_name, 'task-loop', 'jiaohuan-dev'}:
+        global_agents_plugin = os.path.join(home, '.agents', 'plugins', shadow_name)
+        if os.path.exists(global_agents_plugin):
+            deadlocks.append({
+                'type': 'legacy_agents_plugin',
+                'path': global_agents_plugin,
+                'description': f'~/.agents/plugins/{shadow_name} 旧版插件副本 (会遮蔽 ~/.gemini/config/plugins，需清理)'
+            })
 
     if source_root:
         ws_plugins_dir = os.path.join(os.path.abspath(source_root), '.agents', 'plugins')

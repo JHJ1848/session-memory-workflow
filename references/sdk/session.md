@@ -95,7 +95,7 @@ Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪�
 
 ### AGY `ConversationService` Connect HTTP+JSON 与跨项目调度要点
 * **零外部依赖客户端**：`scripts/providers/agy_conversation_service.{js,py}` 读取 `ANTIGRAVITY_LS_ADDRESS`（支持 `host:port` 或 `http(s)://...`）、`ANTIGRAVITY_CSRF_TOKEN`、`ANTIGRAVITY_PROJECT_ID`、`ANTIGRAVITY_CONVERSATION_ID`，调用 `POST http(s)://<address>/product.v1.ConversationService/<Method>`，携带请求头 `Content-Type: application/json`、`Connect-Protocol-Version: 1`、`x-antigravity-csrf-token: <token>`；未配置地址或令牌时返回 `{ available: false, ok: false, reason }`。
-* **左侧目录实时改名与状态同步**：`scripts/manage_agy_conversation.{js,py} rename` / `update` 调用 `UpdateConversation` 实时修改侧边栏标题/置顶/星标/归档/标签/分组，并在传入 `--workspace` 时通过 `task_loop_state` 原子同步 `.agents/task-loop/sessions.json`、`sessions.antigravity.json` 与 `topics.json`。
+* **左侧目录实时改名与状态同步**：`scripts/manage_agy_conversation.{js,py} rename` / `update` 调用 `UpdateConversation` 实时修改侧边栏标题/置顶/星标/归档/标签/分组，并在传入 `--workspace` 时通过 `task_loop_state` 原子同步 `.agents/session-memory-workflow/sessions.json`、`sessions.antigravity.json` 与 `topics.json`。
 * **跨项目请求通信 (`cross-send`)**：通过 `--target-id` 或 `--target-workspace <dir> --module <key>` 解析目标会话 ID，先清理 `ANTIGRAVITY_CONVERSATION_ID`、`ANTIGRAVITY_TRAJECTORY_ID`、`ANTIGRAVITY_SOURCE_METADATA`、`ANTIGRAVITY_PROJECT_ID` 四个环境变量再调用 `agentapi send-message`；目标缺失且传入 `--create-if-missing --target-project-id <id>` 时调用 `CreateConversation` 跨项目新建。
 
 ---
@@ -103,7 +103,7 @@ Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪�
 ## 三、Schema v4/v5 厂商顶层分区状态机持久化架构 (Persistence Architecture)
 
 ### 1. 顶层厂商独立分区原理
-为了杜绝多 Agent 协同工作时的状态相互踩踏与并发锁死，`.agents/task-loop/sessions.json` 与 `topics.json` 采用 **Schema v4/v5 顶层厂商独立分区架构**：
+为了杜绝多 Agent 协同工作时的状态相互踩踏与并发锁死，`.agents/session-memory-workflow/sessions.json` 与 `topics.json` 采用 **Schema v4/v5 顶层厂商独立分区架构**：
 
 ```json
 {

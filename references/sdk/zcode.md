@@ -211,7 +211,7 @@
   },
   {
     "rule_id": "ZC-4 派单三步铁律 (ZCode 版)",
-    "behavior": "1. 查 .agents/task-loop/sessions.json 寻找专题 -> 2. 无则经 spawn_zcode_session Provider spawn 子命令无头拉起 (spawn --cwd <项目根> --prompt \"<引导词>\", 引导词以 [专题名称] 功能1 & 功能2 开头) 或以原生 Agent 子代理进程内派发 -> 3. 经 send --session <sess_id> --prompt <任务> 续接下发; CLI 未认证时引导 login-api-key, 严禁退化为控制电脑点击 UI。"
+    "behavior": "1. 查 .agents/session-memory-workflow/sessions.json 寻找专题 -> 2. 无则经 spawn_zcode_session Provider spawn 子命令无头拉起 (spawn --cwd <项目根> --prompt \"<引导词>\", 引导词以 [专题名称] 功能1 & 功能2 开头) 或以原生 Agent 子代理进程内派发 -> 3. 经 send --session <sess_id> --prompt <任务> 续接下发; CLI 未认证时引导 login-api-key, 严禁退化为控制电脑点击 UI。"
   },
   {
     "rule_id": "ZC-5 init 缺失会话兜底",

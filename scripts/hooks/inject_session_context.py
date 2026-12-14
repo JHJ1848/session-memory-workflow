@@ -70,19 +70,17 @@ def find_sessions_registry(ws_root, target_vendor=None):
     candidates = []
     vendor = normalize_vendor(target_vendor)
     if ws_root:
-        if vendor:
-            candidates.append(os.path.join(ws_root, ".agents", "task-loop", f"sessions.{vendor}.json"))
-        candidates.extend([
-            os.path.join(ws_root, ".agents", "task-loop", "sessions.json"),
-            os.path.join(ws_root, ".agents", "sessions.json")
-        ])
+        for dir_name in ("session-memory-workflow", "task-loop"):
+            if vendor:
+                candidates.append(os.path.join(ws_root, ".agents", dir_name, f"sessions.{vendor}.json"))
+            candidates.append(os.path.join(ws_root, ".agents", dir_name, "sessions.json"))
+        candidates.append(os.path.join(ws_root, ".agents", "sessions.json"))
     elif os.getcwd():
-        if vendor:
-            candidates.append(os.path.join(os.getcwd(), ".agents", "task-loop", f"sessions.{vendor}.json"))
-        candidates.extend([
-            os.path.join(os.getcwd(), ".agents", "task-loop", "sessions.json"),
-            os.path.join(os.getcwd(), ".agents", "sessions.json")
-        ])
+        for dir_name in ("session-memory-workflow", "task-loop"):
+            if vendor:
+                candidates.append(os.path.join(os.getcwd(), ".agents", dir_name, f"sessions.{vendor}.json"))
+            candidates.append(os.path.join(os.getcwd(), ".agents", dir_name, "sessions.json"))
+        candidates.append(os.path.join(os.getcwd(), ".agents", "sessions.json"))
     for c in candidates:
         if os.path.exists(c):
             try:
@@ -109,8 +107,12 @@ def find_prompt_templates(ws_root):
 
 
 def find_active_todo(ws_root, conversation_id):
-    todo_path = os.path.join(ws_root, ".agents", "task-loop", "todo.json")
-    if os.path.exists(todo_path):
+    todo_candidates = [
+        os.path.join(ws_root, ".agents", "session-memory-workflow", "todo.json"),
+        os.path.join(ws_root, ".agents", "task-loop", "todo.json"),
+    ]
+    todo_path = next((p for p in todo_candidates if os.path.exists(p)), None)
+    if todo_path:
         try:
             with open(todo_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -373,7 +375,7 @@ def get_plugin_topic_rules(details, templates, main_thread_id=None):
     elif details.get("is_main"):
         lines.extend(render_rule_lines(
             plugin_rules.get("main_session"),
-            "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/task-loop/sessions.json 与技能 session-memory-workflow。",
+            "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/session-memory-workflow/sessions.json 与技能 session-memory-workflow。",
             main_thread_id or ""
         ))
     else:
@@ -492,7 +494,13 @@ def compute_fleet_overview(session_data, ws_root, target_vendor=None):
         modules = session_data["modules"]
 
     active_todos = []
-    todo_path = os.path.join(ws_root, ".agents", "task-loop", "todo.json") if ws_root else None
+    todo_path = None
+    if ws_root:
+        for dir_name in ("session-memory-workflow", "task-loop"):
+            candidate = os.path.join(ws_root, ".agents", dir_name, "todo.json")
+            if os.path.exists(candidate):
+                todo_path = candidate
+                break
     if todo_path and os.path.exists(todo_path):
         try:
             with open(todo_path, "r", encoding="utf-8") as f:
@@ -553,7 +561,7 @@ def compute_fleet_overview(session_data, ws_root, target_vendor=None):
 def generate_injection_message(conversation_id, session_data, active_todo, templates=None, vendor=None, dynamic_context=None):
     # 为最大化大模型 KV Cache 前缀命中率，仅注入静态且稳定的最小必要会话身份卡片，禁止写入 Turn #N / 时间戳 / 动态集群统计等每轮易变字段。
     details = get_session_details(conversation_id, session_data, vendor)
-    header_namespace = (templates.get("header_namespace") if templates else None) or (templates.get("plugin_namespace") if templates else None) or "[Plugin: task-loop | 会话上下文感知]"
+    header_namespace = (templates.get("header_namespace") if templates else None) or (templates.get("plugin_namespace") if templates else None) or "[Plugin: session-memory-workflow | 会话上下文感知]"
 
     parts = [header_namespace, f"- 会话 ID: {details['session_id']}"]
 

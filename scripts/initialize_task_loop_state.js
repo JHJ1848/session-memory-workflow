@@ -81,7 +81,7 @@ function generateStandardTitle(session) {
 }
 
 function initState({
-  rootPathStr = '.agents/task-loop',
+  rootPathStr = '.agents/session-memory-workflow',
   projectRootStr = '.',
   mainThreadId = null,
   activeVendor = 'antigravity',
@@ -182,7 +182,7 @@ function initState({
 
 function main() {
   const args = process.argv.slice(2);
-  let root = '.agents/task-loop';
+  let root = '.agents/session-memory-workflow';
   let projectRoot = '.';
   let mainThreadId = null;
   let clearMain = false;

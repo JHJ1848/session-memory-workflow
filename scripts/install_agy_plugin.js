@@ -90,7 +90,7 @@ function detectLegacyDeadlocks(pluginName, options) {
   const home = os.homedir();
 
   // 1. 旧版硬编码插件目录 (导致双副本死锁)
-  for (const legacyName of new Set([pluginName, 'jiaohuan-dev'])) {
+  for (const legacyName of new Set([pluginName, 'task-loop', 'jiaohuan-dev'])) {
     const legacyPluginDir = path.join(home, '.gemini', 'antigravity', 'plugins', legacyName);
     if (fs.existsSync(legacyPluginDir)) {
       deadlocks.push({
@@ -102,13 +102,15 @@ function detectLegacyDeadlocks(pluginName, options) {
   }
 
   // 2. 旧版独立技能与旧插件包目录
-  const legacySkillDir = path.join(home, '.gemini', 'config', 'skills', pluginName);
-  if (fs.existsSync(legacySkillDir)) {
-    deadlocks.push({
-      type: 'legacy_skill_dir',
-      path: legacySkillDir,
-      description: '历史旧版独立 Skill 目录 (可能覆盖插件内置技能，需清理)'
-    });
+  for (const legacySkillName of new Set([pluginName, 'task-loop', 'jiaohuan-dev'])) {
+    const legacySkillDir = path.join(home, '.gemini', 'config', 'skills', legacySkillName);
+    if (fs.existsSync(legacySkillDir)) {
+      deadlocks.push({
+        type: 'legacy_skill_dir',
+        path: legacySkillDir,
+        description: `历史旧版独立 Skill 目录 ${legacySkillName} (可能覆盖插件内置技能，需清理)`
+      });
+    }
   }
 
   // 自定义 --dest（如单元测试沙箱）时跳过全局宿主目录清理，避免影响真实环境
@@ -116,24 +118,29 @@ function detectLegacyDeadlocks(pluginName, options) {
     return deadlocks;
   }
 
-  // 3. 已合入 task-loop 的旧 jiaohuan-dev 全局插件目录
-  const legacyMergedPlugin = path.join(home, '.gemini', 'config', 'plugins', 'jiaohuan-dev');
-  if (fs.existsSync(legacyMergedPlugin)) {
-    deadlocks.push({
-      type: 'legacy_merged_plugin',
-      path: legacyMergedPlugin,
-      description: '旧版 jiaohuan-dev 插件已合并进 task-loop，需清理以防冲突'
-    });
+  // 3. 已更名/合入 session-memory-workflow 的旧 task-loop 与 jiaohuan-dev 全局插件目录
+  for (const retiredPluginName of ['task-loop', 'jiaohuan-dev']) {
+    if (retiredPluginName === pluginName) continue;
+    const legacyMergedPlugin = path.join(home, '.gemini', 'config', 'plugins', retiredPluginName);
+    if (fs.existsSync(legacyMergedPlugin)) {
+      deadlocks.push({
+        type: 'legacy_merged_plugin',
+        path: legacyMergedPlugin,
+        description: `旧版 ${retiredPluginName} 插件已统一更名/合并为 ${pluginName}，需清理以防 Hook/Skill 冲突`
+      });
+    }
   }
 
   // 4. ~/.agents/plugins/ 与工作区 .agents/plugins/ 中的旧插件遮蔽副本
-  const globalAgentsPlugin = path.join(home, '.agents', 'plugins', pluginName);
-  if (fs.existsSync(globalAgentsPlugin)) {
-    deadlocks.push({
-      type: 'legacy_agents_plugin',
-      path: globalAgentsPlugin,
-      description: '~/.agents/plugins 中的旧版插件副本 (会遮蔽 ~/.gemini/config/plugins，需清理)'
-    });
+  for (const shadowName of new Set([pluginName, 'task-loop', 'jiaohuan-dev'])) {
+    const globalAgentsPlugin = path.join(home, '.agents', 'plugins', shadowName);
+    if (fs.existsSync(globalAgentsPlugin)) {
+      deadlocks.push({
+        type: 'legacy_agents_plugin',
+        path: globalAgentsPlugin,
+        description: `~/.agents/plugins/${shadowName} 旧版插件副本 (会遮蔽 ~/.gemini/config/plugins，需清理)`
+      });
+    }
   }
 
   if (options.sourceRoot) {

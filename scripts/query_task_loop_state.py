@@ -32,8 +32,9 @@ def main(argv=None):
         return None
 
     ws_root = Path(opt("--workspace") or os.getcwd()).resolve()
-    sessions_file = str(ws_root / ".agents" / "task-loop" / "sessions.json")
-    topics_file = str(ws_root / ".agents" / "task-loop" / "topics.json")
+    state_dir = Path(store.resolve_state_dir(str(ws_root)))
+    sessions_file = str(state_dir / "sessions.json")
+    topics_file = str(state_dir / "topics.json")
 
     if args and args[0] == "vendors":
         kind_file = topics_file if opt("--file") == "topics" else sessions_file

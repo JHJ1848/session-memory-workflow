@@ -1,6 +1,6 @@
 ---
 name: init
-description: "[task-loop] 旧 /init 入口。扫描、预览或补齐当前宿主的主会话与长期专题注册。"
+description: "[session-memory-workflow] 旧 /init 入口。扫描、预览或补齐当前宿主的主会话与长期专题注册。"
 ---
 
 # 会话初始化兼容入口

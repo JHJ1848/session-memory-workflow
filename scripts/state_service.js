@@ -112,8 +112,16 @@ function validateState(file, data) {
 /**
  * 安全读取状态文件
  */
+function defaultStateDir() {
+  const smw = path.resolve(process.cwd(), '.agents', 'session-memory-workflow');
+  if (fs.existsSync(smw)) return smw;
+  const legacy = path.resolve(process.cwd(), '.agents', 'task-loop');
+  if (fs.existsSync(legacy)) return legacy;
+  return smw;
+}
+
 function readState(file, stateDir) {
-  const targetDir = stateDir || path.resolve(process.cwd(), '.agents', 'task-loop');
+  const targetDir = stateDir || defaultStateDir();
   const filePath = path.join(targetDir, file);
   if (!fs.existsSync(filePath)) return null;
   try {
@@ -127,7 +135,7 @@ function readState(file, stateDir) {
  * 读取全量四大状态机状态
  */
 function getAllState(stateDir) {
-  const targetDir = stateDir || path.resolve(process.cwd(), '.agents', 'task-loop');
+  const targetDir = stateDir || defaultStateDir();
   const result = {};
   for (const f of ['sessions.json', 'todo.json', 'policy.json', 'lease.json']) {
     result[f] = readState(f, targetDir);
@@ -140,7 +148,7 @@ function getAllState(stateDir) {
  * 针对 sessions.json 进行多厂商分区合并保护，严防裸写覆盖其他厂商
  */
 function saveState(file, data, stateDir) {
-  const targetDir = stateDir || path.resolve(process.cwd(), '.agents', 'task-loop');
+  const targetDir = stateDir || defaultStateDir();
   
   if (!ALLOWED_FILES.includes(file)) {
     throw new Error(`Forbidden state file: ${file}. Allowed: ${ALLOWED_FILES.join(', ')}`);

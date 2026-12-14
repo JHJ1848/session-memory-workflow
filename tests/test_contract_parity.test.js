@@ -422,7 +422,7 @@ function runParityTests() {
         pyInjectJson.injectSteps[0].ephemeralMessage,
         `inject_session_context parity mismatch for ${convId}`
       );
-      assert.ok(nodeInjectJson.injectSteps[0].ephemeralMessage.includes('[Plugin: task-loop | 会话上下文感知]'));
+      assert.ok(nodeInjectJson.injectSteps[0].ephemeralMessage.includes('[Plugin: session-memory-workflow | 会话上下文感知]'));
     }
 
     // 4. Parity Check: find_project_sessions Output Structure

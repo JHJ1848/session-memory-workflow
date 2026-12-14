@@ -39,7 +39,7 @@ Main 去重最多读取 transcript 末尾 64 KiB，并与身份校验共用一�
 
 ### 0.2 Provider 解耦入口
 
-`scripts/providers/codex_session_provider.js/.py` 提供运行时纯适配入口 `create/create_async`、`submit/submit_async`、`read/read_async` 与 `wait`。调用方可显式注入 `desktop`、`sdk`、`api` 函数；创建回执只有 formal `threadId` 才能进入 `READY`，`clientThreadId`/queued 或无回执进入 `PENDING_CREATION`。发送只有存在真实适配器或明确 CLI 能力时才报告可用；适配器只有返回 `{submitted:true}` 才会映射为 `SUBMITTED`，否则返回 `PREPARED_ONLY`。Provider 不读取或写入 `.agents/task-loop`、`.codex/sessions`，也不猜测会话 ID。
+`scripts/providers/codex_session_provider.js/.py` 提供运行时纯适配入口 `create/create_async`、`submit/submit_async`、`read/read_async` 与 `wait`。调用方可显式注入 `desktop`、`sdk`、`api` 函数；创建回执只有 formal `threadId` 才能进入 `READY`，`clientThreadId`/queued 或无回执进入 `PENDING_CREATION`。发送只有存在真实适配器或明确 CLI 能力时才报告可用；适配器只有返回 `{submitted:true}` 才会映射为 `SUBMITTED`，否则返回 `PREPARED_ONLY`。Provider 不读取或写入 `.agents/session-memory-workflow`、`.codex/sessions`，也不猜测会话 ID。
 
 ---
 
@@ -64,7 +64,7 @@ Main 去重最多读取 transcript 末尾 64 KiB，并与身份校验共用一�
   },
   {
     "name": "task-loop registration",
-    "meaning": ".agents/task-loop/sessions.json 或兼容的 .codex/task-loop/sessions.json 中登记的主/专题任务。",
+    "meaning": ".agents/session-memory-workflow/sessions.json 或兼容的 .codex/task-loop/sessions.json 中登记的主/专题任务。",
     "routable_as_long_term_target": "可以，但仍需由宿主确认可用"
   }
 ]

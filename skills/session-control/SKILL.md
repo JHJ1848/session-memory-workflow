@@ -1,6 +1,6 @@
 ---
 name: session-control
-description: "[SMW / task-loop] 查询会话身份和登记，执行新建/删除归档/重命名/置顶分组/暂停(受限)/继续控制，或维护提供者与只读诊断时使用。"
+description: "[session-memory-workflow] 查询会话身份和登记，执行新建/删除归档/重命名/置顶分组/暂停(受限)/继续控制，或维护提供者与只读诊断时使用。"
 ---
 
 # 会话控制（SMW 能力索引）

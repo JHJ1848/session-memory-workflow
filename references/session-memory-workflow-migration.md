@@ -11,7 +11,7 @@
 ## 数据归属与初始化入口
 
 - `memory-init` 管理 `docs/MEMORY.md`、`docs/memory/`、`docs/change/` 和 `.agents/project-memory/`。原项目规则继续由相应 `AGENTS.md` 提供。
-- `session-init` 管理 `.agents/task-loop/` 内的厂商分区和会话绑定。保留 `init_task_loop.*` 的脚本入口，延续现有 `module_key`、`memory_doc`、正式 `threadId` 及厂商隔离语义。
+- `session-init` 管理 `.agents/session-memory-workflow/`（兼容旧 `.agents/task-loop/`）内的厂商分区和会话绑定。保留 `init_task_loop.*` 的脚本入口，延续现有 `module_key`、`memory_doc`、正式 `threadId` 及厂商隔离语义。
 - 联接字段为 `module_key` 和项目相对路径 `memory_doc`。新专题由记忆模块建档并登记索引，之后由会话模块关联已有会话或创建并绑定。已有专题沿用原物理文件和绑定；待宿主返回正式 ID 的任务继续保留待创建状态。
 - 安装候选包时保持项目文件原样。已有项目先调用 `project-memory.js inspect --project-root <project-root>`。检查 `framework.status`，进入 `ready` 后再走常规检索。`get` 在框架未就绪时返回状态和处理指引，旧记忆可显式使用 `get --mode keep` 只读检索。初始化和迁移由 `memory-init` 执行，受控归档继续要求确认。
 - 会话脚本使用 `project-memory.js provision --project-root <project-root> --module-key <key> --title <title>` 建档。仅在回执为 `provisioned` 或 `reused` 且模块和文档路径通过检查时继续会话操作。使用 `--dry-run` 时只预览。

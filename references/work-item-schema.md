@@ -1,6 +1,6 @@
 # Universal Task Loop State Format
 
-所有路径相对于项目根目录，默认存放在被 Git 忽略的 `.agents/task-loop/`（向下兼容 `.codex/task-loop/`）：
+所有路径相对于项目根目录，默认存放在被 Git 忽略的 `.agents/session-memory-workflow/`（向下兼容读取旧 `.agents/task-loop/` 与 `.codex/task-loop/`）：
 
 ```json
 [

@@ -148,12 +148,13 @@ def load_antigravity_partition(ws_root):
     if not ws_root:
         return None
     resolved = os.path.abspath(ws_root)
-    sessions_path = os.path.join(resolved, ".agents", "task-loop", "sessions.json")
+    state_dir = state_store.resolve_state_dir(resolved)
+    sessions_path = os.path.join(state_dir, "sessions.json")
     part = state_store.get_partition(sessions_path, "antigravity")
     if part:
         return part
 
-    mirror_path = os.path.join(resolved, ".agents", "task-loop", "sessions.antigravity.json")
+    mirror_path = os.path.join(state_dir, "sessions.antigravity.json")
     mirror = state_store.read_json(mirror_path)
     if isinstance(mirror, dict):
         if isinstance(mirror.get("vendors"), dict) and isinstance(mirror["vendors"].get("antigravity"), dict):
@@ -475,7 +476,7 @@ def get_action(opts=None, deps=None):
 
 def sync_workspace_state_annotations(workspace, conversation_id, module_key, annotations, conversation=None):
     ws_root = os.path.abspath(workspace)
-    task_loop_dir = os.path.join(ws_root, ".agents", "task-loop")
+    task_loop_dir = state_store.resolve_state_dir(ws_root)
     os.makedirs(task_loop_dir, exist_ok=True)
 
     sessions_path = os.path.join(task_loop_dir, "sessions.json")

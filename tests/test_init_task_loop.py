@@ -108,8 +108,8 @@ class TestInitSkill(unittest.TestCase):
                 self.assertEqual(data_zcode["vendors"]["zcode"]["modules"]["hook"]["title"], "[01]-[钩子专题]")
                 self.assertEqual(data_zcode["vendors"]["antigravity"]["main_thread_id"], "sess_agy_main")
                 self.assertIn("zcode", data_zcode["vendors"])
-            self.assertTrue(os.path.exists(os.path.join(tmp_ws, ".agents", "task-loop", "sessions.antigravity.json")))
-            self.assertTrue(os.path.exists(os.path.join(tmp_ws, ".agents", "task-loop", "sessions.zcode.json")))
+            self.assertTrue(os.path.exists(os.path.join(tmp_ws, ".agents", "session-memory-workflow", "sessions.antigravity.json")))
+            self.assertTrue(os.path.exists(os.path.join(tmp_ws, ".agents", "session-memory-workflow", "sessions.zcode.json")))
 
             codex_dry = init_task_loop({
                 "ws_root": tmp_ws,

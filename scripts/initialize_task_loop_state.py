@@ -75,7 +75,7 @@ def generate_standard_title(session: Dict[str, Any]) -> str:
 
 
 def init_state(
-    root_path_str: str = ".agents/task-loop",
+    root_path_str: str = ".agents/session-memory-workflow",
     project_root_str: str = ".",
     main_thread_id: Optional[str] = None,
     active_vendor: str = "antigravity",
@@ -175,7 +175,7 @@ def init_state(
 
 def main():
     parser = argparse.ArgumentParser(description="Initialize Task Loop State & Discover Sessions")
-    parser.add_argument("--root", default=".agents/task-loop", help="State root directory")
+    parser.add_argument("--root", default=".agents/session-memory-workflow", help="State root directory")
     parser.add_argument("--project-root", default=".", help="Project root directory")
     parser.add_argument("--main-thread-id", default=None, help="Main thread ID")
     parser.add_argument("--clear-main", action="store_true", help="Clear main thread ID to trigger selection")

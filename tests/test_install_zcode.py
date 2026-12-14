@@ -33,7 +33,7 @@ def test_check_mode_writes_nothing():
     probe_base = tempfile.mkdtemp(prefix="test_install_check_py_")
     try:
         result = installer.install_plugin(dest_root=probe_base, check=True)
-        assert result["plugin_name"] == "task-loop"
+        assert result["plugin_name"] == "session-memory-workflow"
         # --check 模式只输出计划，绝不落盘
         assert not os.path.exists(result["dest"]), "check mode must not create dest"
         print("Python Installer (--check plan) test PASSED!")
@@ -45,8 +45,8 @@ def test_install_to_temp():
     dest_base = tempfile.mkdtemp(prefix="test_install_base_py_")
     try:
         result = installer.install_plugin(dest_root=dest_base)
-        assert result["plugin_name"] == "task-loop"
-        assert os.path.basename(result["dest"]) == "task-loop"
+        assert result["plugin_name"] == "session-memory-workflow"
+        assert os.path.basename(result["dest"]) == "session-memory-workflow"
         assert os.path.isdir(result["dest"])
 
         for d in (".zcode-plugin", "hooks", "skills", "scripts", "templates", "references", "config"):
@@ -59,12 +59,12 @@ def test_install_to_temp():
             assert not os.path.exists(os.path.join(result["dest"], forbidden)), f"{forbidden} must NOT be exported"
 
         market = json.loads(Path(result["dest"], "marketplace.json").read_text(encoding="utf-8"))
-        assert market["name"] == "task-loop-local"
+        assert market["name"] == "session-memory-workflow-local"
 
         manifest = json.loads(
             Path(result["dest"], ".zcode-plugin", "plugin.json").read_text(encoding="utf-8")
         )
-        assert manifest["name"] == "task-loop"
+        assert manifest["name"] == "session-memory-workflow"
 
         # 副本自洽: hook 引用的脚本存在且可独立出上下文注入
         hooks_dir = Path(result["dest"], "scripts", "hooks")
@@ -79,11 +79,11 @@ def test_install_to_temp():
         out = inject_mod.process_payload(
             {"session_id": "sess_itest", "cwd": result["dest"], "isTest": True, "skipDedupe": True}, env={}
         )
-        assert "[Plugin: task-loop | 会话上下文感知]" in out["hookSpecificOutput"]["additionalContext"]
+        assert "[Plugin: session-memory-workflow | 会话上下文感知]" in out["hookSpecificOutput"]["additionalContext"]
 
         # 幂等重装: 第二次执行仍成功且内容一致
         result2 = installer.install_plugin(dest_root=dest_base)
-        assert result2["plugin_name"] == "task-loop"
+        assert result2["plugin_name"] == "session-memory-workflow"
 
         print("Python Installer (copy + idempotent reinstall) test PASSED!")
     finally:

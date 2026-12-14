@@ -13,7 +13,11 @@ const stateService = require('./state_service');
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3200;
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DASHBOARD_DIR = path.join(ROOT_DIR, 'dashboard');
-const STATE_DIR = path.join(ROOT_DIR, '.agents', 'task-loop');
+const STATE_DIR = fs.existsSync(path.join(ROOT_DIR, '.agents', 'session-memory-workflow'))
+  ? path.join(ROOT_DIR, '.agents', 'session-memory-workflow')
+  : (fs.existsSync(path.join(ROOT_DIR, '.agents', 'task-loop'))
+      ? path.join(ROOT_DIR, '.agents', 'task-loop')
+      : path.join(ROOT_DIR, '.agents', 'session-memory-workflow'));
 
 // 确保存储目录存在
 if (!fs.existsSync(STATE_DIR)) {

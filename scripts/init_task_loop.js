@@ -271,7 +271,7 @@ function resolveOptimalTopicTitle(doc, existingModules = {}, registry, targetVen
   // === Priority 1 (跨分区继承) ===
   let sessionsData = options.sessionsData || null;
   if (!sessionsData && wsRoot) {
-    const sessionsFile = path.join(wsRoot, '.agents', 'task-loop', 'sessions.json');
+    const sessionsFile = path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json');
     if (fs.existsSync(sessionsFile)) {
       try {
         sessionsData = stateStore.readJson(sessionsFile);
@@ -528,7 +528,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
   } else {
     let persistedMainId = null;
     try {
-      const part = stateStore.getPartition(path.join(wsRoot, '.agents', 'task-loop', 'sessions.json'), targetVendor);
+      const part = stateStore.getPartition(path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json'), targetVendor);
       persistedMainId = part && part.main_thread_id;
     } catch {}
     const persistedIdentity = stateStore.sessionIdentity(targetVendor, persistedMainId);
@@ -609,7 +609,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
     return 0;
   });
 
-  const sessionsPath = path.join(wsRoot, '.agents', 'task-loop', 'sessions.json');
+  const sessionsPath = path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json');
   let existingModules = {};
   try {
     const part = stateStore.getPartition(sessionsPath, currentVendor || 'antigravity');
@@ -740,7 +740,7 @@ function initTaskLoop(options = {}) {
   const targetVendor = stateStore.normalizeVendor(options.vendor) || detectCurrentVendor(options.env, options.currentSession || options.currentSessionId) || 'antigravity';
   options.vendor = targetVendor;
 
-  const taskLoopDir = path.join(wsRoot, '.agents', 'task-loop');
+  const taskLoopDir = stateStore.resolveStateDir(wsRoot);
   const sessionsPath = path.join(taskLoopDir, 'sessions.json');
   const topicsPath = path.join(taskLoopDir, 'topics.json');
   const todoPath = path.join(taskLoopDir, 'todo.json');
@@ -1121,7 +1121,7 @@ function initTaskLoop(options = {}) {
   result.session_tools = {
     philosophy: 'task-loop 以会话为一等公民: 主会话的角色是需求加工与派单, 实施必须派发至专题会话/子代理',
     dispatch_order: [
-      `1. 查 .agents/task-loop/sessions.${targetVendor}.json (或 sessions.json vendors.${targetVendor}) 寻找匹配专题, 优先复用`,
+      `1. 查 .agents/session-memory-workflow/sessions.${targetVendor}.json (或 sessions.json vendors.${targetVendor}) 寻找匹配专题, 优先复用`,
       '2. 可续接专题 (resumable: true): 经当前宿主 SessionProvider send/resume 原语定向派单',
       '3. 不可续接专题 (resumable: false): 仅只读内省参考; 需要实施时经 new-session 重建本宿主原生专题',
       '4. 无匹配专题: /init 经 new-session / spawn Provider 主动拉起; Codex 无原生工具时保留 PENDING_CREATION 请求, 取得 formal threadId 后再 bind'

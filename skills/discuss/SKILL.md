@@ -1,6 +1,6 @@
 ---
 name: discuss
-description: "[task-loop] 用户希望用短对话讨论问题、方案或决策时使用。"
+description: "[session-memory-workflow] 用户希望用短对话讨论问题、方案或决策时使用。"
 ---
 
 # 简短讨论

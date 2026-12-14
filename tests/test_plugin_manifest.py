@@ -14,16 +14,16 @@ class TestPluginManifest(unittest.TestCase):
         self.assertTrue(os.path.exists(plugin_path), "plugin.json must exist at root")
         with open(plugin_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data.get("name"), "task-loop")
+        self.assertEqual(data.get("name"), "session-memory-workflow")
         self.assertEqual(data.get("version"), RELEASE_VERSION)
         self.assertTrue("capabilities" in data)
         self.assertIn("skills/subagent", data["capabilities"]["skills"])
 
     def test_release_candidate_versions_and_upgrade_identity(self):
         manifests = {
-            ".codex-plugin/plugin.json": "task-loop",
-            ".claude-plugin/plugin.json": "task-loop",
-            ".zcode-plugin/plugin.json": "task-loop",
+            ".codex-plugin/plugin.json": "session-memory-workflow",
+            ".claude-plugin/plugin.json": "session-memory-workflow",
+            ".zcode-plugin/plugin.json": "session-memory-workflow",
             ".codex-plugin/session-memory-workflow/plugin.json": "session-memory-workflow",
         }
         for relative_path, expected_name in manifests.items():
@@ -45,8 +45,8 @@ class TestPluginManifest(unittest.TestCase):
 
         with open(os.path.join(self.root_dir, "marketplace.json"), "r", encoding="utf-8") as f:
             root_marketplace = json.load(f)
-        self.assertEqual(root_marketplace.get("name"), "task-loop")
-        self.assertEqual(root_marketplace["plugins"][0].get("name"), "task-loop")
+        self.assertEqual(root_marketplace.get("name"), "session-memory-workflow")
+        self.assertEqual(root_marketplace["plugins"][0].get("name"), "session-memory-workflow")
         with open(os.path.join(self.root_dir, "skills", "subagent", "agents", "openai.yaml"), "r", encoding="utf-8") as f:
             self.assertIn("allow_implicit_invocation: false", f.read())
 
@@ -139,7 +139,7 @@ class TestPluginManifest(unittest.TestCase):
             re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", data.get("name", "")),
             ".zcode-plugin name must satisfy the ZCode manifest regex",
         )
-        self.assertEqual(data.get("name"), "task-loop")
+        self.assertEqual(data.get("name"), "session-memory-workflow")
         self.assertTrue("skills" in data)
 
     def test_zcode_hooks_json_exists_and_valid(self):

@@ -98,8 +98,8 @@ function runInitSkillTests() {
   assert.strictEqual(savedSessionsZCode.vendors.zcode.modules.hook.title, '[01]-[钩子专题]');
   assert.strictEqual(savedSessionsZCode.vendors.antigravity.main_thread_id, 'sess_agy_main', 'antigravity main thread must be 100% preserved');
   assert.ok(savedSessionsZCode.vendors.zcode, 'zcode partition must exist');
-  assert.ok(fs.existsSync(path.join(tmpWs, '.agents', 'task-loop', 'sessions.antigravity.json')));
-  assert.ok(fs.existsSync(path.join(tmpWs, '.agents', 'task-loop', 'sessions.zcode.json')));
+  assert.ok(fs.existsSync(path.join(tmpWs, '.agents', 'session-memory-workflow', 'sessions.antigravity.json')));
+  assert.ok(fs.existsSync(path.join(tmpWs, '.agents', 'session-memory-workflow', 'sessions.zcode.json')));
 
   // Codex main_title must retain [Main] <projectName>
   const codexDry = initTaskLoop({

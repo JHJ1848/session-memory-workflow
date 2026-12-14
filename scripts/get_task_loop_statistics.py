@@ -13,7 +13,9 @@ from pathlib import Path
 
 def get_statistics(project_root: str = ".") -> dict:
     root = Path(project_root).resolve()
-    runtime = root / ".agents" / "task-loop"
+    runtime = root / ".agents" / "session-memory-workflow"
+    if not runtime.is_dir():
+        runtime = root / ".agents" / "task-loop"
     if not runtime.is_dir():
         runtime = root / ".codex" / "task-loop"
 

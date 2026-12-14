@@ -52,21 +52,21 @@ function findSessionsRegistry(wsRoot, targetVendor) {
   const candidates = [];
   const vendor = normalizeVendor(targetVendor);
   if (wsRoot) {
-    if (vendor) {
-      candidates.push(path.join(wsRoot, '.agents', 'task-loop', `sessions.${vendor}.json`));
+    for (const dirName of ['session-memory-workflow', 'task-loop']) {
+      if (vendor) {
+        candidates.push(path.join(wsRoot, '.agents', dirName, `sessions.${vendor}.json`));
+      }
+      candidates.push(path.join(wsRoot, '.agents', dirName, 'sessions.json'));
     }
-    candidates.push(
-      path.join(wsRoot, '.agents', 'task-loop', 'sessions.json'),
-      path.join(wsRoot, '.agents', 'sessions.json')
-    );
+    candidates.push(path.join(wsRoot, '.agents', 'sessions.json'));
   } else if (process.cwd()) {
-    if (vendor) {
-      candidates.push(path.join(process.cwd(), '.agents', 'task-loop', `sessions.${vendor}.json`));
+    for (const dirName of ['session-memory-workflow', 'task-loop']) {
+      if (vendor) {
+        candidates.push(path.join(process.cwd(), '.agents', dirName, `sessions.${vendor}.json`));
+      }
+      candidates.push(path.join(process.cwd(), '.agents', dirName, 'sessions.json'));
     }
-    candidates.push(
-      path.join(process.cwd(), '.agents', 'task-loop', 'sessions.json'),
-      path.join(process.cwd(), '.agents', 'sessions.json')
-    );
+    candidates.push(path.join(process.cwd(), '.agents', 'sessions.json'));
   }
   for (const c of candidates) {
     if (fs.existsSync(c)) {
@@ -98,8 +98,12 @@ function findPromptTemplates(wsRoot) {
 }
 
 function findActiveTodo(wsRoot, conversationId) {
-  const todoPath = path.join(wsRoot, '.agents', 'task-loop', 'todo.json');
-  if (fs.existsSync(todoPath)) {
+  const todoCandidates = [
+    path.join(wsRoot, '.agents', 'session-memory-workflow', 'todo.json'),
+    path.join(wsRoot, '.agents', 'task-loop', 'todo.json')
+  ];
+  const todoPath = todoCandidates.find(p => fs.existsSync(p));
+  if (todoPath) {
     try {
       const todoData = JSON.parse(fs.readFileSync(todoPath, 'utf8'));
       if (Array.isArray(todoData.items)) {
@@ -360,7 +364,7 @@ function getPluginTopicRules(details, templates, mainThreadId) {
   if (details.is_main) {
     return renderRuleLines(
       pluginRules.main_session,
-      `- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/task-loop/sessions.json 与技能 session-memory-workflow。`,
+      `- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/session-memory-workflow/sessions.json 与技能 session-memory-workflow。`,
       targetMainId
     );
   }
@@ -487,7 +491,12 @@ function computeFleetOverview(sessionData, wsRoot, targetVendor) {
   }
 
   const activeTodos = [];
-  const todoPath = wsRoot ? path.join(wsRoot, '.agents', 'task-loop', 'todo.json') : null;
+  const todoPath = wsRoot
+    ? ([
+        path.join(wsRoot, '.agents', 'session-memory-workflow', 'todo.json'),
+        path.join(wsRoot, '.agents', 'task-loop', 'todo.json')
+      ].find(p => fs.existsSync(p)) || null)
+    : null;
   if (todoPath && fs.existsSync(todoPath)) {
     try {
       const todoData = JSON.parse(fs.readFileSync(todoPath, 'utf8'));
@@ -563,7 +572,7 @@ function generateInjectionMessage(conversationId, sessionData, activeTodo, templ
   const details = getSessionDetails(conversationId, sessionData, vendor);
   const parts = [];
 
-  const headerNamespace = (templates && templates.header_namespace) || (templates && templates.plugin_namespace) || '[Plugin: task-loop | 会话上下文感知]';
+  const headerNamespace = (templates && templates.header_namespace) || (templates && templates.plugin_namespace) || '[Plugin: session-memory-workflow | 会话上下文感知]';
   parts.push(headerNamespace);
   parts.push(`- 会话 ID: ${details.session_id}`);
 

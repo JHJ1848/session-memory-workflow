@@ -65,7 +65,7 @@
 * **配置文件**：`hooks.json`
 * **PreInvocation 事件**：
   - 调度器调用 `scripts/hooks/inject_session_context.js`；
-  - 自动根据当前 `conversationId` 匹配 `.agents/task-loop/sessions.json`，提取专题角色、当前任务、Allowlist、关联记忆路径；
+  - 自动根据当前 `conversationId` 匹配 `.agents/session-memory-workflow/sessions.json`，提取专题角色、当前任务、Allowlist、关联记忆路径；
   - 瞬态注入系统指令，明确当前角色定位与收尾必发信契约。
 * **PreToolUse 事件**：
   - 调度器调用 `scripts/hooks/enforce_allowlist.js`；
@@ -225,7 +225,7 @@ def normalize_path(p: str) -> str:
     return os.path.normpath(p).replace("\\", "/").lower()
 
 def is_exempt_path(norm_target: str, norm_ws_root: str) -> bool:
-    exempt_subdirs = ["docs", "scratch", ".agents/task-loop"]
+    exempt_subdirs = ["docs", "scratch", ".agents/session-memory-workflow"]
     for sub in exempt_subdirs:
         prefix = normalize_path(os.path.join(norm_ws_root, sub))
         if norm_target.startswith(prefix):
@@ -256,6 +256,6 @@ def check_allowlist(target_file: str, allowlist: list, ws_root: str) -> bool:
 2. **[Gotcha 2] Windows 与 Unix 路径规范化**：
    Windows 盘符不区分大小写且包含反斜杠（`\`），在白名单校验前必须统一转换为 Unix 正斜杠（`/`）并转为全小写，杜绝因盘符大小写（`D:` vs `d:`）导致的误拦截。
 3. **[Gotcha 3] 豁免路径必须严密划定**：
-   临时调试脚本目录（`scratch/`）、受控记忆沉淀目录（`docs/`）以及状态机本身（`.agents/task-loop/`）属于执行过程中的合法操作目标，必须在 Hook 中设置豁免白名单，防止智能体在沉淀记忆或生成自测脚本时被意外阻断。
+   临时调试脚本目录（`scratch/`）、受控记忆沉淀目录（`docs/`）以及状态机本身（`.agents/session-memory-workflow/`）属于执行过程中的合法操作目标，必须在 Hook 中设置豁免白名单，防止智能体在沉淀记忆或生成自测脚本时被意外阻断。
 4. **[Gotcha 4] 反向审批必须由主中枢裁决**：
    执行端被拦截后，严禁私自修改本地代码绕过检查，必须向主会话发信，由主会话在综合评估排他写权限与业务影响后统一放行。

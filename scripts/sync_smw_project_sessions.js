@@ -46,7 +46,7 @@ function belongsToWorkspace(conv, wsRoot, projectId) {
 }
 
 function finalizeEvalModuleBinding(wsRoot, conversationId, targetSpec) {
-  const taskLoopDir = path.join(wsRoot, '.agents', 'task-loop');
+  const taskLoopDir = stateStore.resolveStateDir(wsRoot);
   const sessionsPath = path.join(taskLoopDir, 'sessions.json');
   const sessionsMirrorPath = path.join(taskLoopDir, 'sessions.antigravity.json');
   const topicsPath = path.join(taskLoopDir, 'topics.json');
@@ -133,7 +133,7 @@ async function syncProjectSessions(opts = {}, deps = {}) {
   const mgr = deps.mgr || agyMgr;
   const env = opts.env || process.env;
   const wsRoot = path.resolve(opts.workspace || path.resolve(__dirname, '..'));
-  const sessionsPath = path.join(wsRoot, '.agents', 'task-loop', 'sessions.json');
+  const sessionsPath = path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json');
   const part = stateStore.getPartition(sessionsPath, 'antigravity');
 
   if (!part) {

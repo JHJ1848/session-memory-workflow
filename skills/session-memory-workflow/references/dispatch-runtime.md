@@ -25,7 +25,7 @@ node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" -
 node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" --file topics --vendor "$vendor" --key topics
 ```
 
-前两条读取 `.agents/task-loop/sessions.json` 的厂商分区，第三条查询 `topics.json` 的专题清单。按键读取，确需对照多个条目时用 `--all`。核对专题的 `vendor`、`resumable: true`、`session_id` 和项目归属。Codex 还要求 `id_kind: "threadId"`。变量 `$targetId` 使用已核实的接收 ID。找不到可续接绑定时保留待派发任务单。绑定处于 `PENDING_CREATION` 时，等已有创建流程提供正式 ID 并核实绑定后再发送。
+前两条读取 `.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`）的厂商分区，第三条查询 `topics.json` 的专题清单。按键读取，确需对照多个条目时用 `--all`。核对专题的 `vendor`、`resumable: true`、`session_id` 和项目归属。Codex 还要求 `id_kind: "threadId"`。变量 `$targetId` 使用已核实的接收 ID。找不到可续接绑定时保留待派发任务单。绑定处于 `PENDING_CREATION` 时，等已有创建流程提供正式 ID 并核实绑定后再发送。
 
 ## 3. 选择派遣模式
 
@@ -35,7 +35,7 @@ node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" -
 
 ## 4. 文件状态机的 JSON 和脚本
 
-运行目录为目标项目的 `.agents/task-loop/`。预检和生成器兼容在该目录整体缺失时读取旧 `.codex/task-loop/`。同一次派单以实际命中的目录（以下称 `$runtimeDir`）作为状态和回执来源。
+运行目录为目标项目的 `.agents/session-memory-workflow/`。预检和生成器兼容在该目录整体缺失时回退读取旧 `.agents/task-loop/` 与 `.codex/task-loop/`。同一次派单以实际命中的目录（以下称 `$runtimeDir`）作为状态和回执来源。
 
 - `sessions.json` 是主会话及专题注册表。通过 Query CLI 查绑定。
 - `topics.json` 保存已登记的专题定义。用它核对职责范围。

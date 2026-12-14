@@ -71,7 +71,7 @@ def read_document(file_path, optional=False):
 
 
 def state_files(root):
-    directory = os.path.join(root, ".agents", "task-loop")
+    directory = state_store.resolve_state_dir(root)
     return {
         "sessions": os.path.join(directory, "sessions.json"),
         "topics": os.path.join(directory, "topics.json"),
@@ -147,7 +147,7 @@ def inspect_target(options):
     root = os.path.realpath(workspace)
     files = state_files(root)
     if not os.path.exists(files["sessions"]) or not inside(root, os.path.realpath(files["sessions"])):
-        fail("TL_REBUILD_PROJECT", "The selected project needs its own .agents/task-loop/sessions.json")
+        fail("TL_REBUILD_PROJECT", "The selected project needs its own .agents/session-memory-workflow/sessions.json (or legacy .agents/task-loop/sessions.json)")
     for file_path in files.values():
         if os.path.exists(file_path) and (not inside(root, os.path.realpath(file_path)) or not os.path.isfile(file_path)):
             fail("TL_REBUILD_PROJECT", "State files must be regular files in the selected project")

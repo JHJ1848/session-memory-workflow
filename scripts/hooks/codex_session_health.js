@@ -71,6 +71,8 @@ function findCodexProject(cwd, sessionId) {
   let root = path.resolve(cwd);
   while (true) {
     const candidates = [
+      path.join(root, '.agents', 'session-memory-workflow', 'sessions.json'),
+      path.join(root, '.agents', 'session-memory-workflow', 'sessions.codex.json'),
       path.join(root, '.agents', 'task-loop', 'sessions.json'),
       path.join(root, '.agents', 'task-loop', 'sessions.codex.json'),
       path.join(root, '.codex', 'task-loop', 'sessions.json')
@@ -85,7 +87,7 @@ function findCodexProject(cwd, sessionId) {
       } else if (registry.schema_version < 4 &&
           (!registry.vendor || registry.vendor === 'codex') &&
           (!registry.current_vendor || registry.current_vendor === 'codex') &&
-          (registryPath !== candidates[0] || registry.vendor === 'codex' || registry.current_vendor === 'codex')) {
+          ((registryPath !== candidates[0] && registryPath !== candidates[2]) || registry.vendor === 'codex' || registry.current_vendor === 'codex')) {
         codex = registry;
       }
       if (!codex || typeof codex !== 'object' || (codex.vendor && codex.vendor !== 'codex')) return null;
@@ -202,7 +204,7 @@ function sessionHealth(context, env = process.env, now = Date.now()) {
   const sizeMiB = (stat.size / MIB).toFixed(1);
   const urgency = tier === 2 ? '已明显增长' : '已接近长期使用阈值';
   const ageText = Number.isFinite(createdAt) ? `创建至今约 ${ageDays} 天` : '创建时间未知';
-  return `[task-loop · Codex] ${project.moduleKey} 会话${urgency}（JSONL ${sizeMiB} MiB，${ageText}）。完成当前工作后，先整理项目记忆、变更记录、未完成任务与工作区改动，再在同一项目新建全新会话；如有专题绑定，用正式 threadId 更新并核验，随后归档旧会话。删除旧会话仅在你明确决定后操作。`;
+  return `[session-memory-workflow · Codex] ${project.moduleKey} 会话${urgency}（JSONL ${sizeMiB} MiB，${ageText}）。完成当前工作后，先整理项目记忆、变更记录、未完成任务与工作区改动，再在同一项目新建全新会话；如有专题绑定，用正式 threadId 更新并核验，随后归档旧会话。删除旧会话仅在你明确决定后操作。`;
 }
 
 // Compatibility API for callers that only need the health reminder.

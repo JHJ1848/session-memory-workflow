@@ -46,7 +46,7 @@ def test_inject_contract():
         assert "hookSpecificOutput" in out, "missing hookSpecificOutput"
         assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
         ctx = out["hookSpecificOutput"]["additionalContext"]
-        assert "[Plugin: task-loop | 会话上下文感知]" in ctx, "namespace header missing"
+        assert "[Plugin: session-memory-workflow | 会话上下文感知]" in ctx, "namespace header missing"
         assert out.get("suppressOutput") is True
     finally:
         shutil.rmtree(ws, ignore_errors=True)

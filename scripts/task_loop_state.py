@@ -35,6 +35,29 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 5
+STATE_DIR_NAME = "session-memory-workflow"
+LEGACY_STATE_DIR_NAME = "task-loop"
+
+
+def resolve_state_dir(ws_root=None, prefer_new=False):
+    root = os.path.abspath(ws_root or os.getcwd())
+    primary = os.path.join(root, ".agents", STATE_DIR_NAME)
+    if os.path.exists(primary):
+        return primary
+    if not prefer_new:
+        legacy = os.path.join(root, ".agents", LEGACY_STATE_DIR_NAME)
+        if os.path.exists(legacy):
+            return legacy
+    return primary
+
+
+def list_state_dirs(ws_root=None):
+    root = os.path.abspath(ws_root or os.getcwd())
+    return [
+        os.path.join(root, ".agents", STATE_DIR_NAME),
+        os.path.join(root, ".agents", LEGACY_STATE_DIR_NAME),
+        os.path.join(root, ".codex", LEGACY_STATE_DIR_NAME),
+    ]
 
 
 def _load_json_contract(rel_path, fallback):

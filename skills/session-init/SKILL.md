@@ -1,6 +1,6 @@
 ---
 name: session-init
-description: "[task-loop] 预览、初始化或修复当前宿主的 Main 注册和专题会话绑定。"
+description: "[session-memory-workflow] 预览、初始化或修复当前宿主的 Main 注册和专题会话绑定。"
 ---
 
 # 会话初始化

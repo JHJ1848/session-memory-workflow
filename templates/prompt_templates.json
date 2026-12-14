@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
   "enable_footer_hook_dump": false,
-  "header_namespace": "[Plugin: task-loop | 会话上下文感知]",
+  "header_namespace": "[Plugin: session-memory-workflow | 会话上下文感知]",
   "plugin_rules": {
     "main_session": [
-      "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/task-loop/sessions.json 与技能 session-memory-workflow。"
+      "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/session-memory-workflow/sessions.json 与技能 session-memory-workflow。"
     ],
     "topic_session": [
       "- 指引: 无阻塞派单时可直接协助本领域；承接主会话派单时守 Allowlist 边界并按需 send_message(recipient=\"{main_thread_id}\") 回传。"

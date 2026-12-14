@@ -16,7 +16,7 @@
 * **文件交接机制 (File Handoffs)**：
   - 任务说明书（Task Brief）与子代理执行汇报（Report）通过物理文件路径交互，避免海量日志长期滞留并挤占中枢上下文。
 * **持久进度账本 (Durable Progress Ledger)**：
-  - 进度记录持久化于本地文件（如 `.agents/task-loop/todo.json` 或 `docs/memory/*.md`），抵御上下文压缩（Compaction）带来的记忆丢失。
+  - 进度记录持久化于本地文件（如 `.agents/session-memory-workflow/todo.json` 或 `docs/memory/*.md`），抵御上下文压缩（Compaction）带来的记忆丢失。
 
 ### 2. 子代理角色模型路由矩阵
 ```json

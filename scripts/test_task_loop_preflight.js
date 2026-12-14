@@ -15,7 +15,10 @@ function preflight({
   projectRoot = '.'
 } = {}) {
   const root = path.resolve(projectRoot);
-  let runtime = path.join(root, '.agents', 'task-loop');
+  let runtime = path.join(root, '.agents', 'session-memory-workflow');
+  if (!fs.existsSync(runtime)) {
+    runtime = path.join(root, '.agents', 'task-loop');
+  }
   if (!fs.existsSync(runtime)) {
     runtime = path.join(root, '.codex', 'task-loop');
   }

@@ -1,11 +1,11 @@
 ---
 name: session-memory-workflow
-description: "[SMW / task-loop] Session Memory Workflow (SMW) 总入口说明书：涵盖 15 技能协同编排、六大跨厂商会话控制能力（新建/删除归档/重命名/位置排序/暂停/继续）、生命周期 Hook、独立任务定界与项目受控记忆闭环（对外包名保留 task-loop 原位升级兼容）。"
+description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口说明书：涵盖 15 技能协同编排、六大跨厂商会话控制能力（新建/删除归档/重命名/位置排序/暂停/继续）、生命周期 Hook、独立任务定界与项目受控记忆闭环。"
 ---
 
-# Session Memory Workflow（SMW / 包名兼容: `task-loop`）
+# Session Memory Workflow（`session-memory-workflow` / `SMW`）
 
-> **命名与双向索引说明**：插件主入口 Skill 与总说明书统一命名为 **`session-memory-workflow`（简称 `SMW`）**，整合原 `workflow`、`task-loop`、`create-task` 为 **15 个模块化专属 Skill**、生命周期 Hook（非独立 Skill）与项目受控记忆闭环；`plugin.json` 及 AGY/ZCode/Claude 安装包名保留 `task-loop` 以保持原位升级兼容，Codex 独立实验包使用 [`.codex-plugin/session-memory-workflow/plugin.json`](.codex-plugin/session-memory-workflow/plugin.json)。详细用户手册见 [`README.md`](README.md)，精简 Skill 入口见 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。
+> **命名与双向索引说明**：插件包名、主入口 Skill 与总说明书已统一为 **`session-memory-workflow`（简称 `SMW`）**，整合原 `workflow`、`task-loop`、`jiaohuan-dev`、`create-task` 为 **15 个模块化专属 Skill**、生命周期 Hook（非独立 Skill）与项目受控记忆闭环；项目状态目录默认使用 `.agents/session-memory-workflow/`（兼容读取既有 `.agents/task-loop/`）。详细用户手册见 [`README.md`](README.md)，精简 Skill 入口见 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。
 
 ---
 
@@ -230,7 +230,7 @@ description: "[SMW / task-loop] Session Memory Workflow (SMW) 总入口说明书
       "claude": "本地注册表与标题映射维护",
       "zcode": "状态机 sessions.json 模块标题映射维护"
     },
-    "verified_boundaries": "AGY 支持运行期实时修改 IDE 侧边栏展示标题；传入 --workspace 时同步更新 .agents/task-loop/{sessions,sessions.antigravity,topics}.json。"
+    "verified_boundaries": "AGY 支持运行期实时修改 IDE 侧边栏展示标题；传入 --workspace 时同步更新 .agents/session-memory-workflow/{sessions,sessions.antigravity,topics}.json（兼容旧 .agents/task-loop）。"
   },
   {
     "operation": "4. 会话位置排序移动 (reorder / pin / group)",

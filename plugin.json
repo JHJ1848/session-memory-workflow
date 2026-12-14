@@ -1,7 +1,7 @@
 {
-  "name": "task-loop",
+  "name": "session-memory-workflow",
   "version": "1.7.0-rc.1",
-  "description": "Universal Cross-Agent Task Loop Plugin for Antigravity, Codex, and Claude Code",
+  "description": "Session Memory Workflow (SMW) Cross-Agent Plugin for Antigravity, Codex, ZCode, and Claude Code",
   "author": "Antigravity Team",
   "capabilities": {
     "skills": [

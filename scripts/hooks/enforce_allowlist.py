@@ -76,10 +76,13 @@ def parse_env_allowlist(env=None):
 
 
 def is_task_loop_initialized(ws_root):
-    # 工作区接入 task-loop 的唯一标记: .agents/task-loop 目录。
+    # 工作区接入 SMW/task-loop 的标记: .agents/session-memory-workflow 或旧 .agents/task-loop 目录。
     if not ws_root:
         return False
-    return os.path.isdir(os.path.join(ws_root, ".agents", "task-loop"))
+    return (
+        os.path.isdir(os.path.join(ws_root, ".agents", "session-memory-workflow"))
+        or os.path.isdir(os.path.join(ws_root, ".agents", "task-loop"))
+    )
 
 
 def has_governance_basis(ws_root, env=None):
@@ -289,9 +292,16 @@ def find_allowlist_for_session(ws_root, conversation_id, env=None):
     terminal_statuses = {"done", "completed", "cancelled", "canceled", "closed", "archived"}
     active_statuses = {"in_progress", "dispatched", "pending", "working", "revising"}
 
-    # 2. wsRoot/.agents/task-loop/todo.json
-    todo_path = os.path.join(ws_root, ".agents", "task-loop", "todo.json")
-    if os.path.exists(todo_path):
+    # 2. wsRoot/.agents/session-memory-workflow/todo.json (兼容旧 .agents/task-loop/todo.json)
+    todo_path = next(
+        (
+            os.path.join(ws_root, ".agents", d, "todo.json")
+            for d in ("session-memory-workflow", "task-loop")
+            if os.path.exists(os.path.join(ws_root, ".agents", d, "todo.json"))
+        ),
+        None,
+    )
+    if todo_path:
         try:
             with open(todo_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -321,9 +331,16 @@ def find_allowlist_for_session(ws_root, conversation_id, env=None):
         except Exception:
             pass
 
-    # 3. wsRoot/.agents/task-loop/dispatch/*.json
-    dispatch_dir = os.path.join(ws_root, ".agents", "task-loop", "dispatch")
-    if os.path.isdir(dispatch_dir):
+    # 3. wsRoot/.agents/session-memory-workflow/dispatch/*.json (兼容旧 .agents/task-loop/dispatch)
+    dispatch_dir = next(
+        (
+            os.path.join(ws_root, ".agents", d, "dispatch")
+            for d in ("session-memory-workflow", "task-loop")
+            if os.path.isdir(os.path.join(ws_root, ".agents", d, "dispatch"))
+        ),
+        None,
+    )
+    if dispatch_dir:
         try:
             packets = []
             for f in sorted(os.listdir(dispatch_dir)):
@@ -363,6 +380,7 @@ def is_exempt_path(norm_target, norm_ws_root):
             os.path.join(norm_ws_root, "docs"),
             os.path.join(norm_ws_root, "doc"),
             os.path.join(norm_ws_root, "scratch"),
+            os.path.join(norm_ws_root, ".agents", "session-memory-workflow"),
             os.path.join(norm_ws_root, ".agents", "task-loop"),
         ]
         for p in ws_exempt_prefixes:
@@ -420,16 +438,16 @@ def is_path_allowed(target_file, allowlist, ws_root):
 def find_sessions_registry(ws_root, target_vendor=None):
     candidates = []
     vendor = normalize_vendor(target_vendor)
-    if vendor:
-        candidates.append(os.path.join(ws_root, ".agents", "task-loop", f"sessions.{vendor}.json"))
-    candidates.extend([
-        os.path.join(ws_root, ".agents", "task-loop", "sessions.json"),
-        os.path.join(ws_root, ".agents", "sessions.json"),
-    ])
-    if os.getcwd() and os.getcwd() != ws_root:
+    for dir_name in ("session-memory-workflow", "task-loop"):
         if vendor:
-            candidates.append(os.path.join(os.getcwd(), ".agents", "task-loop", f"sessions.{vendor}.json"))
-        candidates.append(os.path.join(os.getcwd(), ".agents", "task-loop", "sessions.json"))
+            candidates.append(os.path.join(ws_root, ".agents", dir_name, f"sessions.{vendor}.json"))
+        candidates.append(os.path.join(ws_root, ".agents", dir_name, "sessions.json"))
+    candidates.append(os.path.join(ws_root, ".agents", "sessions.json"))
+    if os.getcwd() and os.getcwd() != ws_root:
+        for dir_name in ("session-memory-workflow", "task-loop"):
+            if vendor:
+                candidates.append(os.path.join(os.getcwd(), ".agents", dir_name, f"sessions.{vendor}.json"))
+            candidates.append(os.path.join(os.getcwd(), ".agents", dir_name, "sessions.json"))
     for c in candidates:
         if os.path.exists(c):
             try:

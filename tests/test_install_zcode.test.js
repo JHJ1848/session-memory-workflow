@@ -23,8 +23,8 @@ function testInstallToTemp() {
   const destBase = fs.mkdtempSync(path.join(os.tmpdir(), 'test_install_base_js_'));
   try {
     const result = installPlugin({ destRoot: destBase });
-    assert.strictEqual(result.pluginName, 'task-loop');
-    assert.strictEqual(path.basename(result.dest), 'task-loop');
+    assert.strictEqual(result.pluginName, 'session-memory-workflow');
+    assert.strictEqual(path.basename(result.dest), 'session-memory-workflow');
     assert.ok(fs.existsSync(result.dest), 'dest dir must exist');
 
     // 白名单齐备
@@ -43,14 +43,14 @@ function testInstallToTemp() {
 
     // marketplace 内容有效
     const market = JSON.parse(fs.readFileSync(path.join(result.dest, 'marketplace.json'), 'utf8'));
-    assert.strictEqual(market.name, 'task-loop-local');
+    assert.strictEqual(market.name, 'session-memory-workflow-local');
     assert.strictEqual(market.plugins[0].source, './');
 
     // 副本自洽: manifest + hook 引用的脚本存在
     const manifest = JSON.parse(
       fs.readFileSync(path.join(result.dest, '.zcode-plugin', 'plugin.json'), 'utf8')
     );
-    assert.strictEqual(manifest.name, 'task-loop');
+    assert.strictEqual(manifest.name, 'session-memory-workflow');
     const zcodeHooks = JSON.parse(fs.readFileSync(path.join(result.dest, 'hooks', 'hooks.json'), 'utf8'));
     const raw = JSON.stringify(zcodeHooks);
     assert.ok(raw.includes('inject_session_context_zcode.js'));
@@ -59,7 +59,7 @@ function testInstallToTemp() {
     // Hook 冒烟: 副本自身可独立出上下文注入
     const inject = require(path.join(result.dest, 'scripts', 'hooks', 'inject_session_context_zcode.js'));
     const out = inject.processPayload({ session_id: 'sess_itest', cwd: result.dest, isTest: true, skipDedupe: true }, {});
-    assert.ok(out.hookSpecificOutput.additionalContext.includes('[Plugin: task-loop | 会话上下文感知]'));
+    assert.ok(out.hookSpecificOutput.additionalContext.includes('[Plugin: session-memory-workflow | 会话上下文感知]'));
 
     console.log('Node.js install_zcode_plugin tests PASSED!');
   } finally {

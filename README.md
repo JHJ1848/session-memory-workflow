@@ -1,6 +1,6 @@
-# Session Memory Workflow / Task Loop（`SMW` / 包名兼容: `task-loop`）
+# Session Memory Workflow（`session-memory-workflow` / `SMW`）
 
-**Session Memory Workflow（简称 `SMW`，对外安装包名保留 `task-loop` 原位升级兼容）**在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话识别、多模式协同编排、六大生命周期控制与项目受控记忆闭环。总入口 Skill 与规范说明书同步维护于根 [`SKILL.md`](SKILL.md)（`name: session-memory-workflow`）及 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。Codex 从 `v1.7.0-rc.1` 起在同一插件中提供会话编排、项目记忆和开发工作流；`session-memory-workflow` 另供隔离实验导出。[Codex 安装与更新](#4-openai-codex-插件集成)
+**Session Memory Workflow（简称 `SMW`，整合原 `task-loop` 与 `jiaohuan-dev`）**在 Antigravity、ZCode、Codex 和 Claude Code 环境中提供会话识别、多模式协同编排、六大生命周期控制与项目受控记忆闭环。总入口 Skill 与规范说明书同步维护于根 [`SKILL.md`](SKILL.md)（`name: session-memory-workflow`）及 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。全平台插件包名已统一为 `session-memory-workflow`，项目状态目录默认使用 `.agents/session-memory-workflow/`（自动兼容读取既有 `.agents/task-loop/`）。[Codex 安装与更新](#4-openai-codex-插件集成)
 
 ## 设计架构
 
@@ -16,7 +16,7 @@
 ### 项目记忆与数据归属
 
 - **项目记忆**由 `memory-init` 显式初始化或迁移。`memory-get` 只读检索，`memory-put` 在确认后归档。新项目先执行 `memory-init`，再执行 `session-init`。已有项目先查看记忆状态和现有绑定。
-- **两个数据源**各有明确职责。`.agents/task-loop/sessions.json` 按宿主保存 `main_thread_id`、模块与会话绑定。`docs/MEMORY.md`、`docs/memory/` 和 `docs/change/` 存储主索引、专题知识和历史变更。记忆临时材料位于 `.agents/project-memory/`。
+- **两个数据源**各有明确职责。`.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`）按宿主保存 `main_thread_id`、模块与会话绑定。`docs/MEMORY.md`、`docs/memory/` 和 `docs/change/` 存储主索引、专题知识和历史变更。记忆临时材料位于 `.agents/project-memory/`。
 - **接入契约**使用 `module_key` 和项目相对路径 `memory_doc`。已有文档可直接复用。已通过 `memory-init` 接入受控框架的 Codex 项目，在缺文档时使用 `project-memory.js provision` 建档。旧项目升级后沿用已有绑定与记忆。`--dry-run` 只预览。记忆运行时要求 Node.js 20+，会话脚本保留 Node.js 和 Python 入口。
 
 合并源码提供 **15 个整合技能**：`SMW` 总入口 [`session-memory-workflow`](skills/session-memory-workflow/SKILL.md)（与根总说明书 [`SKILL.md`](SKILL.md) 双向互引）、会话管理（[`session-init`](skills/session-init/SKILL.md)、[`init`](skills/init/SKILL.md)、[`new-session`](skills/new-session/SKILL.md)、[`rebuild-session`](skills/rebuild-session/SKILL.md)、[`session-control`](skills/session-control/SKILL.md)）、执行与协同（[`explore`](skills/explore/SKILL.md)、[`bugfix-dev`](skills/bugfix-dev/SKILL.md)、[`discuss`](skills/discuss/SKILL.md)、[`subagent`](skills/subagent/SKILL.md)）、项目记忆闭环（[`project-memory`](skills/project-memory/SKILL.md)、[`memory-init`](skills/memory-init/SKILL.md)、[`memory-get`](skills/memory-get/SKILL.md)、[`memory-put`](skills/memory-put/SKILL.md)、[`session-gotcha-extractor`](skills/session-gotcha-extractor/SKILL.md)）。[合并与接入契约](references/session-memory-workflow-migration.md) · [派单协议](references/dispatch-contract.md) · [Codex 宿主适配](references/sdk/codex.md) · [项目规则与记忆](docs/MEMORY.md)
@@ -152,7 +152,7 @@
       "claude": "本地注册表与任务标题维护",
       "zcode": "状态机 sessions.json 模块标题映射维护"
     },
-    "verified_boundaries": "AGY 支持在运行期实时修改 IDE 左侧目录展示标题；manage_agy_conversation rename 在传入 --workspace 时通过 task_loop_state 原子同步 .agents/task-loop/sessions.json、sessions.antigravity.json 与 topics.json。"
+    "verified_boundaries": "AGY 支持在运行期实时修改 IDE 左侧目录展示标题；manage_agy_conversation rename 在传入 --workspace 时通过 task_loop_state 原子同步 .agents/session-memory-workflow/sessions.json、sessions.antigravity.json 与 topics.json（兼容旧 .agents/task-loop/）。"
   },
   {
     "operation": "4. 会话位置排序移动 (reorder / pin / group)",
@@ -164,7 +164,7 @@
     "cross_vendor_entrypoints": {
       "dashboard": "控制面板 dashboard/index.html 支持 HTML5 看板卡片拖拽与局部状态持久化"
     },
-    "verified_boundaries": "AGY ConversationService 仅支持置顶 (pinned)、星标 (starred) 与分组移动 (conversationGroupId)，列表默认按最近更新时间排序，不存在任意手动拖拽索引重排 IDE 侧边栏会话顺序的官方 RPC；dashboard 看板拖拽仅更新插件自身的 .agents/task-loop/ 状态文件，不改变 IDE 侧边栏物理顺序。"
+    "verified_boundaries": "AGY ConversationService 仅支持置顶 (pinned)、星标 (starred) 与分组移动 (conversationGroupId)，列表默认按最近更新时间排序，不存在任意手动拖拽索引重排 IDE 侧边栏会话顺序的官方 RPC；dashboard 看板拖拽仅更新插件自身的 .agents/session-memory-workflow/（或旧 .agents/task-loop/）状态文件，不改变 IDE 侧边栏物理顺序。"
   },
   {
     "operation": "5. 会话暂停工作 (pause / cancel)",
@@ -262,7 +262,7 @@ session-memory-workflow/
   {
     "vendor": "Claude Code",
     "method": "Git 市场一键添加",
-    "command": "claude plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git\nclaude plugin install task-loop@task-loop",
+    "command": "claude plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git\nclaude plugin install session-memory-workflow@session-memory-workflow",
     "notes": "原生读取 .claude-plugin/marketplace.json 与 marketplace.json 清单"
   },
   {
@@ -280,7 +280,7 @@ session-memory-workflow/
   {
     "vendor": "OpenAI Codex",
     "method": "GitHub 市场安装",
-    "command": "codex plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git\ncodex plugin add task-loop@task-loop --json",
+    "command": "codex plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git\ncodex plugin add session-memory-workflow@session-memory-workflow --json",
     "notes": "更新时先刷新 task-loop 市场，再安装最新快照中的插件"
   }
 ]
@@ -293,7 +293,7 @@ Claude Code 原生支持基于 Git 的通用插件市场规范（依赖仓库根
 claude plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git
 
 # 2. 安装并启用 task-loop 插件
-claude plugin install task-loop@task-loop
+claude plugin install session-memory-workflow@session-memory-workflow
 ```
 
 ### 2. Google Antigravity (AGY) 一键安装与同步
@@ -324,15 +324,15 @@ node scripts/install_zcode_plugin.js
 
 ```bash
 codex plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git
-codex plugin add task-loop@task-loop --json
+codex plugin add session-memory-workflow@session-memory-workflow --json
 ```
 
 **更新已从 GitHub 安装的 `task-loop`**
 
 ```bash
-codex plugin marketplace upgrade task-loop --json
-codex plugin add task-loop@task-loop --json
-codex plugin list --marketplace task-loop --json
+codex plugin marketplace upgrade session-memory-workflow --json
+codex plugin add session-memory-workflow@session-memory-workflow --json
+codex plugin list --marketplace session-memory-workflow --json
 ```
 
 `marketplace upgrade` 刷新 Git 市场快照，`plugin add` 将该快照中的插件写入安装缓存。新安装或更新 Hook 定义后，在 Codex 中审核并信任当前 Hook，然后用实际任务验证提示是否出现。[OpenAI 插件打包与 Hook 说明](https://developers.openai.com/plugins/build/plugins)

@@ -1,6 +1,6 @@
 ---
 name: new-session
-description: "[task-loop] 用户明确要求创建长期专题会话，或将已有会话绑定到专题时使用。"
+description: "[session-memory-workflow] 用户明确要求创建长期专题会话，或将已有会话绑定到专题时使用。"
 ---
 
 # 创建或绑定专题会话

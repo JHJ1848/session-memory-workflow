@@ -26,8 +26,9 @@ function main() {
   };
 
   const wsRoot = path.resolve(opt('--workspace') || process.cwd());
-  const sessionsFile = path.join(wsRoot, '.agents', 'task-loop', 'sessions.json');
-  const topicsFile = path.join(wsRoot, '.agents', 'task-loop', 'topics.json');
+  const stateDir = store.resolveStateDir(wsRoot);
+  const sessionsFile = path.join(stateDir, 'sessions.json');
+  const topicsFile = path.join(stateDir, 'topics.json');
 
   // 子命令: vendors
   if (args[0] === 'vendors') {

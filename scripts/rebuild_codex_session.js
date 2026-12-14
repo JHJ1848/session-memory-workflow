@@ -42,7 +42,7 @@ function readDocument(file, optional = false) {
 }
 
 function stateFiles(root) {
-  const dir = path.join(root, '.agents', 'task-loop');
+  const dir = stateStore.resolveStateDir(root);
   return {
     sessions: path.join(dir, 'sessions.json'),
     topics: path.join(dir, 'topics.json'),
@@ -56,7 +56,7 @@ function inspectTarget(options) {
   const root = fs.realpathSync(options.workspace);
   const files = stateFiles(root);
   if (!fs.existsSync(files.sessions) || !inside(root, fs.realpathSync(files.sessions))) {
-    fail('TL_REBUILD_PROJECT', 'The selected project needs its own .agents/task-loop/sessions.json');
+    fail('TL_REBUILD_PROJECT', 'The selected project needs its own .agents/session-memory-workflow/sessions.json (or legacy .agents/task-loop/sessions.json)');
   }
   for (const file of Object.values(files)) {
     if (fs.existsSync(file) && (!inside(root, fs.realpathSync(file)) || !fs.statSync(file).isFile())) {

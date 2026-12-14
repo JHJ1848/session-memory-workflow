@@ -28,6 +28,28 @@ const fs = require('fs');
 const path = require('path');
 
 const SCHEMA_VERSION = 5;
+const STATE_DIR_NAME = 'session-memory-workflow';
+const LEGACY_STATE_DIR_NAME = 'task-loop';
+
+function resolveStateDir(wsRoot, options = {}) {
+  const root = path.resolve(wsRoot || process.cwd());
+  const primary = path.join(root, '.agents', STATE_DIR_NAME);
+  if (fs.existsSync(primary)) return primary;
+  if (!options.preferNew) {
+    const legacy = path.join(root, '.agents', LEGACY_STATE_DIR_NAME);
+    if (fs.existsSync(legacy)) return legacy;
+  }
+  return primary;
+}
+
+function listStateDirs(wsRoot) {
+  const root = path.resolve(wsRoot || process.cwd());
+  return [
+    path.join(root, '.agents', STATE_DIR_NAME),
+    path.join(root, '.agents', LEGACY_STATE_DIR_NAME),
+    path.join(root, '.codex', LEGACY_STATE_DIR_NAME)
+  ];
+}
 
 function loadJsonContract(relPath, fallback) {
   const roots = [
@@ -484,6 +506,10 @@ function writePartitionLocked(file, vendor, partitionData, options) {
 
 module.exports = {
   SCHEMA_VERSION,
+  STATE_DIR_NAME,
+  LEGACY_STATE_DIR_NAME,
+  resolveStateDir,
+  listStateDirs,
   SESSION_STATUS,
   VENDOR_ALIASES,
   ERROR_CODES,

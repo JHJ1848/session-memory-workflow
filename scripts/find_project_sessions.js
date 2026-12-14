@@ -49,7 +49,10 @@ function findSessions(projectRoot = '.', vendor = 'Auto', inspect = false) {
     allSessions = allSessions.concat(scanZcode());
   } else { // 'auto'
     const rootPath = path.resolve(projectRoot);
-    let policyFile = path.join(rootPath, '.agents', 'task-loop', 'policy.json');
+    let policyFile = path.join(rootPath, '.agents', 'session-memory-workflow', 'policy.json');
+    if (!fs.existsSync(policyFile)) {
+      policyFile = path.join(rootPath, '.agents', 'task-loop', 'policy.json');
+    }
     if (!fs.existsSync(policyFile)) {
       policyFile = path.join(rootPath, '.codex', 'task-loop', 'policy.json');
     }

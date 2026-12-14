@@ -22,7 +22,7 @@ const RESPONSE_TYPES = new Set([
 ]);
 
 function additionalContext() {
-  return '[task-loop Main] 简单改动可直做；需长期续接查 vendors.codex.modules(resumable=true,id_kind=threadId)，用 send_message_to_thread 派单、wait_threads 收件；WORK 派单建议加载 bugfix-dev 附 Allowlist 与验收。';
+  return '[session-memory-workflow Main] 简单改动可直做；需长期续接查 vendors.codex.modules(resumable=true,id_kind=threadId)，用 send_message_to_thread 派单、wait_threads 收件；WORK 派单建议加载 bugfix-dev 附 Allowlist 与验收。';
 }
 
 /**

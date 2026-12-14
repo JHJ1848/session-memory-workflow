@@ -61,7 +61,9 @@ def find_sessions(project_root: str = ".", vendor: str = "Auto", inspect: bool =
         all_sessions.extend(scan_zcode())
     else:  # "auto"
         root_path = Path(project_root)
-        policy_file = root_path / ".agents" / "task-loop" / "policy.json"
+        policy_file = root_path / ".agents" / "session-memory-workflow" / "policy.json"
+        if not policy_file.is_file():
+            policy_file = root_path / ".agents" / "task-loop" / "policy.json"
         if not policy_file.is_file():
             policy_file = root_path / ".codex" / "task-loop" / "policy.json"
 

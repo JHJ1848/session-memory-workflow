@@ -68,10 +68,11 @@ function parseEnvAllowlist(env) {
   return null;
 }
 
-// 工作区接入 task-loop 的唯一标记: .agents/task-loop 目录。
+// 工作区接入 SMW/task-loop 的标记: .agents/session-memory-workflow 或旧 .agents/task-loop 目录。
 function isTaskLoopInitialized(wsRoot) {
   if (!wsRoot) return false;
-  return fs.existsSync(path.join(wsRoot, '.agents', 'task-loop'));
+  return fs.existsSync(path.join(wsRoot, '.agents', 'session-memory-workflow')) ||
+    fs.existsSync(path.join(wsRoot, '.agents', 'task-loop'));
 }
 
 // 门禁的治理依据: 工作区已接入 task-loop, 或存在显式派发的白名单(环境变量)。
@@ -273,9 +274,12 @@ function findAllowlistForSession(wsRoot, conversationId, env) {
   const terminalStatuses = new Set(['done', 'completed', 'cancelled', 'canceled', 'closed', 'archived']);
   const activeStatuses = new Set(['in_progress', 'dispatched', 'pending', 'working', 'revising']);
 
-  // 2. 检查 wsRoot/.agents/task-loop/todo.json
-  const todoPath = path.join(wsRoot, '.agents', 'task-loop', 'todo.json');
-  if (fs.existsSync(todoPath)) {
+  // 2. 检查 wsRoot/.agents/session-memory-workflow/todo.json (兼容旧 .agents/task-loop/todo.json)
+  const todoPath = [
+    path.join(wsRoot, '.agents', 'session-memory-workflow', 'todo.json'),
+    path.join(wsRoot, '.agents', 'task-loop', 'todo.json')
+  ].find(p => fs.existsSync(p));
+  if (todoPath) {
     try {
       const data = JSON.parse(fs.readFileSync(todoPath, 'utf8'));
       if (Array.isArray(data.items)) {
@@ -306,9 +310,12 @@ function findAllowlistForSession(wsRoot, conversationId, env) {
     }
   }
 
-  // 3. 检查 wsRoot/.agents/task-loop/dispatch/*.json 包
-  const dispatchDir = path.join(wsRoot, '.agents', 'task-loop', 'dispatch');
-  if (fs.existsSync(dispatchDir)) {
+  // 3. 检查 wsRoot/.agents/session-memory-workflow/dispatch/*.json 包 (兼容旧 .agents/task-loop/dispatch)
+  const dispatchDir = [
+    path.join(wsRoot, '.agents', 'session-memory-workflow', 'dispatch'),
+    path.join(wsRoot, '.agents', 'task-loop', 'dispatch')
+  ].find(p => fs.existsSync(p));
+  if (dispatchDir) {
     try {
       const files = fs.readdirSync(dispatchDir).filter(f => f.endsWith('.json')).sort();
       const packets = [];
@@ -354,6 +361,7 @@ function isExemptPath(normTarget, normWsRoot) {
       path.join(normWsRoot, 'docs'),
       path.join(normWsRoot, 'doc'),
       path.join(normWsRoot, 'scratch'),
+      path.join(normWsRoot, '.agents', 'session-memory-workflow'),
       path.join(normWsRoot, '.agents', 'task-loop')
     ];
     for (const p of wsExemptPrefixes) {
@@ -416,18 +424,20 @@ function isPathAllowed(targetFile, allowlist, wsRoot) {
 function findSessionsRegistry(wsRoot, targetVendor) {
   const candidates = [];
   const vendor = normalizeVendor(targetVendor);
-  if (vendor) {
-    candidates.push(path.join(wsRoot, '.agents', 'task-loop', `sessions.${vendor}.json`));
-  }
-  candidates.push(
-    path.join(wsRoot, '.agents', 'task-loop', 'sessions.json'),
-    path.join(wsRoot, '.agents', 'sessions.json')
-  );
-  if (process.cwd() && process.cwd() !== wsRoot) {
+  for (const dirName of ['session-memory-workflow', 'task-loop']) {
     if (vendor) {
-      candidates.push(path.join(process.cwd(), '.agents', 'task-loop', `sessions.${vendor}.json`));
+      candidates.push(path.join(wsRoot, '.agents', dirName, `sessions.${vendor}.json`));
     }
-    candidates.push(path.join(process.cwd(), '.agents', 'task-loop', 'sessions.json'));
+    candidates.push(path.join(wsRoot, '.agents', dirName, 'sessions.json'));
+  }
+  candidates.push(path.join(wsRoot, '.agents', 'sessions.json'));
+  if (process.cwd() && process.cwd() !== wsRoot) {
+    for (const dirName of ['session-memory-workflow', 'task-loop']) {
+      if (vendor) {
+        candidates.push(path.join(process.cwd(), '.agents', dirName, `sessions.${vendor}.json`));
+      }
+      candidates.push(path.join(process.cwd(), '.agents', dirName, 'sessions.json'));
+    }
   }
   for (const c of candidates) {
     if (fs.existsSync(c)) {

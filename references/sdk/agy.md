@@ -213,7 +213,7 @@ Google Antigravity (AGY) 是 `task-loop` 的主力执行环境，提供了**宿�
    # 2. 查询单个会话真实标题、annotations 与 state.runState
    node scripts/manage_agy_conversation.js get --id <uuid> [--workspace <dir>]
 
-   # 3. 左侧边栏实时改名与状态更新，并同步写回 .agents/task-loop 状态文件
+   # 3. 左侧边栏实时改名与状态更新，并同步写回 .agents/session-memory-workflow 状态文件
    node scripts/manage_agy_conversation.js rename --id <uuid> --title "[专题] 新标题" [--workspace <dir> --module <key>]
    node scripts/manage_agy_conversation.js update --id <uuid> --pinned true --starred true --tags a,b [--workspace <dir> --module <key>]
 
@@ -224,7 +224,7 @@ Google Antigravity (AGY) 是 `task-loop` 的主力执行环境，提供了**宿�
    # 5. 目标会话不存在时通过 CreateConversation 跨项目新建并投递首条消息
    node scripts/manage_agy_conversation.js cross-send --target-workspace <dir> --module <key> --create-if-missing --target-project-id <id> --message "<msg>" [--title "<title>"]
    ```
-   * **状态文件原子同步**：`rename` / `update` 在传入 `--workspace` 时，调用 `task_loop_state` 原子更新 `.agents/task-loop/sessions.json`、`sessions.antigravity.json` 与 `topics.json`（不影响其他厂商分区）。
+   * **状态文件原子同步**：`rename` / `update` 在传入 `--workspace` 时，调用 `task_loop_state` 原子更新 `.agents/session-memory-workflow/sessions.json`、`sessions.antigravity.json` 与 `topics.json`（不影响其他厂商分区）。
    * **跨项目通信安全净化（GOTCHA-002）**：`cross-send` 在拉起 `agentapi send-message` 前强制清理 `ANTIGRAVITY_CONVERSATION_ID`、`ANTIGRAVITY_TRAJECTORY_ID`、`ANTIGRAVITY_SOURCE_METADATA` 与 `ANTIGRAVITY_PROJECT_ID` 四个父级上下文变量，并核验回执 `conversationId === targetId`。
 
 ---
@@ -406,7 +406,7 @@ Google Antigravity (AGY) 是 `task-loop` 的主力执行环境，提供了**宿�
 │         │                                                                   │
 │         ▼                                                                   │
 │ 步骤 3: agentapi get-conversation-metadata <id> / GetConversation           │
-│         └─► 核验工作区路径并持久化回写至 .agents/task-loop/sessions.json    │
+│         └─► 核验工作区路径并持久化回写至 .agents/session-memory-workflow/sessions.json    │
 │         │                                                                   │
 │         ▼                                                                   │
 │ 步骤 4: agentapi send-message [--title=...] <id> "<content>" / send_message │

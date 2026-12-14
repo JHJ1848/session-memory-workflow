@@ -1,6 +1,6 @@
 ---
 name: subagent
-description: "[task-loop] Google Antigravity native subagent orchestration and dynamic template management. Provides invocation (invoke_subagent), definition (define_subagent), lifecycle management (manage_subagents), and Python SDK SubagentConfig tool injection."
+description: "[session-memory-workflow] Google Antigravity native subagent orchestration and dynamic template management. Provides invocation (invoke_subagent), definition (define_subagent), lifecycle management (manage_subagents), and Python SDK SubagentConfig tool injection."
 ---
 
 # Subagent Topic Skill (`subagent`)
@@ -25,7 +25,7 @@ description: "[task-loop] Google Antigravity native subagent orchestration and d
    - `manage_subagents`: 查询活动子代理状态清单（`list`）或定向/全量销毁（`kill` / `kill_all`）。
 2. **瞬态临时代理 vs 持久顶层专题会话**:
    - **瞬态临时代理 (`invoke_subagent` / `/swarm` / `/run-workflow`)**: 适合只读探测、多文件并行扇出、沙箱实验与临时多角色协作，单次任务完成即销毁。
-   - **持久独立根会话 (`agentapi new-conversation`)**: 真实顶层会话（命名示例 `[01]-[xxx]`），常驻 IDE 侧边栏，登记于 `.agents/task-loop/sessions.json`，用于长期领域专题维护与跨轮次 KV Cache 复用。
+   - **持久独立根会话 (`agentapi new-conversation`)**: 真实顶层会话（命名示例 `[01]-[xxx]`），常驻 IDE 侧边栏，登记于 `.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`），用于长期领域专题维护与跨轮次 KV Cache 复用。
 3. **资源回收与防泄漏**:
    - 任务完成后及时通过 `manage_subagents(kill)` 回收不再使用的子代理。
 

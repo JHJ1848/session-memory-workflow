@@ -4,7 +4,7 @@ trigger: always_on
 
 # [task-loop-governance.md] Universal Task Loop Plugin Governance Rules
 
-本文档为 `task-loop` 插件内置的全局智能体治理与研发协同规范规则。
+本文档为 `session-memory-workflow`（SMW）插件内置的全局智能体治理与研发协同规范规则。
 
 ---
 
@@ -15,7 +15,7 @@ trigger: always_on
 * **文件编辑工具约束**: 强制使用原生文件编辑工具（`replace_file_content` / `write_to_file`），严禁使用 PowerShell 命令行重写文件。
 * **Git 安全约束**: 严禁 Agent 自动执行 `git add`, `git commit`, `git push`, `git reset` 等命令，所有变更保留在本地工作区由用户自主决定提交。
 * **编码一致性**: 统一使用 UTF-8 编码，严禁将文本转为 GBK。
-* **单主干与多厂商状态分区持久化**: 统一在 master 单主干维护所有厂商扩展能力，由 `.agents/task-loop/sessions.json` 的 `vendors` 字段与 `.agents/task-loop/sessions.<vendor>.json` 专属物理文件进行会话分区隔离，专题清单以 `docs/memory/*.md` 为法定事实源进行 1:1 对齐。
+* **单主干与多厂商状态分区持久化**: 统一在 master 单主干维护所有厂商扩展能力，由 `.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`）的 `vendors` 字段与 `sessions.<vendor>.json` 专属物理文件进行会话分区隔离，专题清单以 `docs/memory/*.md` 为法定事实源进行 1:1 对齐。
 
 ---
 
@@ -64,7 +64,7 @@ trigger: always_on
     * 正交判定三要素：1) 专题隔离 (`TargetSession(A) !== TargetSession(B)`)，2) 白名单正交 (`Allowlist(A) ∩ Allowlist(B) == ∅`)，3) 业务依赖解耦 (`Dependency(A, B) == false`)；
     * 最大并发度上限 `<= 3`；任一项不满足时降级为单线程串行派发；
     * 收到各专题交付后推入反馈验收队列 (FIFO) 逐个独立执行双轮驱动质检与门禁核验，不通过项下发 `DELIVERABLE_REJECTED` 驳回重修，互不干扰。
-1. **寻找专题会话**: 查阅 `.agents/task-loop/sessions.json`，若存在对应领域的长期专题会话，直接执行步骤 3；
+1. **寻找专题会话**: 查阅 `.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`），若存在对应领域的长期专题会话，直接执行步骤 3；
 2. **没有则新建**: 若为全新领域且需要长期沉淀，按规范调用 `agentapi new-conversation --title="[01]-[xxx]" "<prompt>"`（或使用 `new-session` / `session-init`）创建持久顶层专题会话并注册；
 3. **Sidebus 定向发信**: 按上述板块组织完整派单报文，通过轻量派单或可选文件状态机发送任务并跟踪验收。
 
@@ -112,7 +112,7 @@ trigger: always_on
 ## 6. 主会话批判性门禁验收与双轮驱动质检铁律 (Dual-Engine Verification & Critical Governance)
 
 * **破除形式主义单测与编译强假设 (Anti-Dogmatic Verification)**:
-  - 明确 `task-loop` 作为通用插件面向任意非 Web 项目、纯脚本、数据/ETL 或嵌入式项目。在需求频繁变动或无测试框架的项目中，**严禁机械强求编写测试类或强行要求自动化单测 Exit Code 0**，杜绝形式主义空单测反模式 (GOTCHA-003)；
+  - 明确 `session-memory-workflow` 作为通用插件面向任意非 Web 项目、纯脚本、数据/ETL 或嵌入式项目。在需求频繁变动或无测试框架的项目中，**严禁机械强求编写测试类或强行要求自动化单测 Exit Code 0**，杜绝形式主义空单测反模式 (GOTCHA-003)；
   - 专题全权负责自身语法检查、编译通过（若有）与基本功能有效性自测；
 * **Main 会话法定核心职责：双轮驱动质检体系 (Dual-Engine Verification)**:
   - **轮 1 (需求清单逐项逆向比对 - Requirements Traceability Engine)**:

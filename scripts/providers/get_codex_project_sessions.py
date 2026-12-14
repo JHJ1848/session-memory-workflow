@@ -132,6 +132,7 @@ def scan_persisted_sessions(project_root: str, codex_home: Path, include_subagen
 
 def scan_task_loop_registries(root_path: Path, project_root: str) -> list:
     registries = (
+        root_path / ".agents" / "session-memory-workflow" / "sessions.json",
         root_path / ".agents" / "task-loop" / "sessions.json",
         root_path / ".codex" / "task-loop" / "sessions.json",
     )

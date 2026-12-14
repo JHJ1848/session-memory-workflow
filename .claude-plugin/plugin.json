@@ -1,7 +1,7 @@
 {
-  "name": "task-loop",
+  "name": "session-memory-workflow",
   "version": "1.7.0-rc.1",
-  "description": "Universal Cross-Agent Task Loop Plugin: Topic session routing, surgical allowlist enforcement, and lifecycle orchestration",
+  "description": "Session Memory Workflow (SMW) Cross-Agent Plugin: Topic session routing, project memory, surgical allowlist enforcement, and lifecycle orchestration",
   "author": {
     "name": "JHJ1848"
   },

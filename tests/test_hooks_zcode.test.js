@@ -50,7 +50,7 @@ function testInjectContract() {
     assert.ok(out.hookSpecificOutput, 'missing hookSpecificOutput');
     assert.strictEqual(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
     assert.ok(
-      out.hookSpecificOutput.additionalContext.includes('[Plugin: task-loop | 会话上下文感知]'),
+      out.hookSpecificOutput.additionalContext.includes('[Plugin: session-memory-workflow | 会话上下文感知]'),
       'injected context must carry the plugin namespace header'
     );
     assert.ok(out.suppressOutput === true);

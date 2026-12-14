@@ -120,11 +120,12 @@ function invokeAgentApiSendMessage(bin, args, cleanEnv, cwd) {
 function loadAntigravityPartition(wsRoot) {
   if (!wsRoot) return null;
   const resolved = path.resolve(wsRoot);
-  const sessionsPath = path.join(resolved, '.agents', 'task-loop', 'sessions.json');
+  const stateDir = stateStore.resolveStateDir(resolved);
+  const sessionsPath = path.join(stateDir, 'sessions.json');
   const part = stateStore.getPartition(sessionsPath, 'antigravity');
   if (part) return part;
 
-  const mirrorPath = path.join(resolved, '.agents', 'task-loop', 'sessions.antigravity.json');
+  const mirrorPath = path.join(stateDir, 'sessions.antigravity.json');
   const mirror = stateStore.readJson(mirrorPath);
   if (mirror && typeof mirror === 'object') {
     if (mirror.vendors && mirror.vendors.antigravity) return mirror.vendors.antigravity;
@@ -439,7 +440,7 @@ async function getAction(opts = {}, deps = {}) {
 
 function syncWorkspaceStateAnnotations({ workspace, conversationId, moduleKey, annotations, conversation }) {
   const wsRoot = path.resolve(workspace);
-  const taskLoopDir = path.join(wsRoot, '.agents', 'task-loop');
+  const taskLoopDir = stateStore.resolveStateDir(wsRoot);
   fs.mkdirSync(taskLoopDir, { recursive: true });
 
   const sessionsPath = path.join(taskLoopDir, 'sessions.json');

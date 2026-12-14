@@ -1,6 +1,6 @@
 ---
 name: session-memory-workflow
-description: "[SMW / task-loop] Session Memory Workflow (SMW) 全局工作流分流、多模式编排、独立任务定界与记忆闭环总入口。"
+description: "[session-memory-workflow] Session Memory Workflow (SMW) 全局工作流分流、多模式编排、独立任务定界与记忆闭环总入口。"
 ---
 
 # 工作流与协同编排（SMW / session-memory-workflow）

@@ -37,6 +37,8 @@ function formatRelativeTime(dateIso) {
 function loadRegistrySessions(projectRoot) {
   const map = new Map();
   const candidates = [
+    path.join(projectRoot, '.agents', 'session-memory-workflow', 'sessions.antigravity.json'),
+    path.join(projectRoot, '.agents', 'session-memory-workflow', 'sessions.json'),
     path.join(projectRoot, '.agents', 'task-loop', 'sessions.antigravity.json'),
     path.join(projectRoot, '.agents', 'task-loop', 'sessions.json')
   ];

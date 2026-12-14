@@ -316,11 +316,15 @@ function isSessionMemoryWorkflow() {
 
 /** Codex 原位升级沿用记忆模块的就绪判定，旧项目仍使用原建档路径。 */
 function usesManagedTopicMemory(wsRoot, options) {
-  if (isSessionMemoryWorkflow()) return true;
   if (detectTopicVendor(process.env, options.vendor) !== 'codex') return false;
   const frameworkPath = path.join(PLUGIN_ROOT, 'skills', 'project-memory', 'scripts', 'runtime', 'framework.js');
-  if (!fs.existsSync(frameworkPath)) return false;
-  return require(frameworkPath).inspectFramework(path.resolve(wsRoot)).status === 'ready';
+  if (fs.existsSync(frameworkPath) && require(frameworkPath).inspectFramework(path.resolve(wsRoot)).status === 'ready') {
+    return true;
+  }
+  // 已有旧版 docs/MEMORY.md（未迁移）或 Node < 20 环境保留原建档降级，不破坏既有项目
+  if (fs.existsSync(path.join(path.resolve(wsRoot), 'docs', 'MEMORY.md'))) return false;
+  if (Number(process.versions.node.split('.')[0]) < 20) return false;
+  return isSessionMemoryWorkflow();
 }
 
 function detectTopicVendor(env = process.env, explicitVendor = null) {
@@ -600,7 +604,7 @@ function findAgentApiBinary(env) {
 function loadSessionsState(wsRoot, vendorOverride = null) {
   // Schema v4: 仅读取当前宿主厂商分区 (跨版本兼容读, 其余厂商分区零接触)
   const vendor = detectTopicVendor(process.env, vendorOverride) || 'antigravity';
-  const sessionsPath = path.join(wsRoot, '.agents', 'task-loop', 'sessions.json');
+  const sessionsPath = path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json');
   const part = stateStore.getPartition(sessionsPath, vendor);
   if (part) {
     return Object.assign({ schema_version: stateStore.SCHEMA_VERSION, vendor, main_thread_id: null, modules: {}, sessions: [] }, part);
@@ -613,7 +617,7 @@ function loadSessionsState(wsRoot, vendorOverride = null) {
  */
 function saveSessionsState(state, wsRoot, vendorOverride = null) {
   // Schema v4: 只写当前宿主厂商分区 (读-改-写), 其余厂商分区零接触, 结构上杜绝跨厂商覆写
-  const taskLoopDir = path.join(wsRoot, '.agents', 'task-loop');
+  const taskLoopDir = stateStore.resolveStateDir(wsRoot);
   if (!fs.existsSync(taskLoopDir)) {
     fs.mkdirSync(taskLoopDir, { recursive: true });
   }
