@@ -5,7 +5,6 @@
 
 读取 contracts/fixtures/ 下的黄金一致性测试固件并断言:
 1. vendor/vendor-precedence.json: 5级优先级、别名归一化与 TL_VENDOR_AMBIGUOUS 冲突检测;
-2. allowlist/allowlist-cases.json: 物理白名单边界拦截、前缀碰撞、路径穿越与豁免路径;
 3. state/state-v5-sample.json: Schema v5 结构验证、OCC revision 乐观锁冲突拦截与 v4->v5 迁移.
 """
 
@@ -21,13 +20,10 @@ from pathlib import Path
 TEST_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = TEST_DIR.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
-HOOKS_DIR = SCRIPTS_DIR / "hooks"
 FIXTURES_DIR = PROJECT_ROOT / "contracts" / "fixtures"
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
-if str(HOOKS_DIR) not in sys.path:
-    sys.path.insert(0, str(HOOKS_DIR))
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -39,7 +35,6 @@ from task_loop_state import (
     validate_state_document,
     write_partition,
 )
-from enforce_allowlist import is_path_allowed
 
 
 def load_fixture(rel_path):
@@ -103,37 +98,6 @@ class TestConformancePython(unittest.TestCase):
             print("Python Vendor Precedence Conformance PASSED!")
         finally:
             shutil.rmtree(str(tmp_mock_root), ignore_errors=True)
-
-    def test_allowlist_conformance(self):
-        fixture = load_fixture("allowlist/allowlist-cases.json")
-        ws_root = str(PROJECT_ROOT)
-        for tc in fixture["cases"]:
-            if "platform" in tc and tc["platform"] != sys.platform:
-                continue
-
-            name = tc["name"]
-            target_file = tc["target_file"]
-            allowlist = [entry.replace("${WS_ROOT}", ws_root) for entry in tc["allowlist"]]
-
-            if "${WS_ROOT}" in target_file:
-                if sys.platform == "win32":
-                    norm_ws = ws_root.replace("/", "\\")
-                    target_file = target_file.replace("${WS_ROOT}", norm_ws)
-                else:
-                    if name == "unc_prefix_normalized_allowed":
-                        target_file = "\\\\?\\" + os.path.join(ws_root, "scripts", "task_loop_state.js")
-                    else:
-                        target_file = target_file.replace("${WS_ROOT}", ws_root).replace("\\\\", "/").replace("\\", "/")
-
-            expected_allowed = tc["expected_decision"] == "allow"
-            decision = is_path_allowed(target_file, allowlist, ws_root)
-            self.assertEqual(
-                decision,
-                expected_allowed,
-                f"[{name}] target '{target_file}' expected decision '{tc['expected_decision']}', got '{decision}'",
-            )
-
-        print("Python Allowlist Boundary Conformance PASSED!")
 
     def test_state_v5_conformance(self):
         fixture = load_fixture("state/state-v5-sample.json")

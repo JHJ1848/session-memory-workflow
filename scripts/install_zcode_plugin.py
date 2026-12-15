@@ -10,8 +10,8 @@
 安装后客户端只引用 ~/.zcode 下的独立副本。
 
 复制白名单（运行时必需集合，不含 tests/、docs/、AGENTS.md 等开发态内容）:
-  dirs : .zcode-plugin  hooks  skills  rules  scripts  templates  references  config  contracts  assets
-  files: plugin.json  hooks.json  SKILL.md  README.md  LICENSE
+  dirs : .zcode-plugin  skills  rules  scripts  templates  references  config  contracts  assets
+  files: plugin.json  SKILL.md  README.md  LICENSE
 
 同时在目标根生成 marketplace.json（市场名 <plugin-name>-local），供 ZCode
 客户端 Discover 页以"本地目录"形式添加市场并选择本插件。
@@ -32,10 +32,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 COPY_DIRS = [
-    ".zcode-plugin", "hooks", "skills", "rules", "scripts",
+    ".zcode-plugin", "skills", "rules", "scripts",
     "templates", "references", "config", "contracts", "assets",
 ]
-COPY_FILES = ["plugin.json", "hooks.json", "SKILL.md", "README.md", "LICENSE"]
+COPY_FILES = ["plugin.json", "SKILL.md", "README.md", "LICENSE"]
 MANIFEST_NAME_REGEX_OK = r"^[a-z0-9][a-z0-9._-]{0,127}$"
 JUNK_ENTRY_NAMES = {"__pycache__", ".idea", ".DS_Store"}
 
@@ -91,7 +91,7 @@ def build_marketplace(plugin_name):
                 "name": plugin_name,
                 "source": "./",
                 "description": (
-                    f"{plugin_name}: 会话感知注入、Allowlist 白名单硬门禁"
+                    f"{plugin_name}: 项目记忆、任务交接"
                     "与跨厂商会话反向内省（ZCode 宿主版）。"
                 ),
             }
@@ -216,11 +216,10 @@ def print_next_steps(result):
         f"     {result['dest']}",
         f"     (该目录根部含 marketplace.json，市场名 {result['marketplace']['name']});",
         f"  3. 在市场列表中选择 {result['plugin_name']} 并点击 Install(安装)/Enable(启用);",
-        "  4. 重启会话或 Reload(重载) 插件使 SessionStart/UserPromptSubmit/PreToolUse 生效.",
+        "  4. 新会话中按需调用项目记忆技能。",
         "",
         "[Verify] 验证方式:",
-        "  - Settings -> Plugin Management 中 task-loop 详情页各 Hook 显示为 runnable;",
-        '  - 新会话任意一轮顶部出现 "[Plugin: task-loop | 会话上下文感知]" 注入;',
+        '  - 主动查询项目状态，检查返回的记忆入口。',
         "  - 刷新副本: 在源仓库重新执行本脚本即可整目录幂等覆盖.",
     ]
     print("\n".join(lines))

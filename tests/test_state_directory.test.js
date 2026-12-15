@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {prepare, current, legacy} = require('../scripts/state_directory');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-dir-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-dir-中文 项目-'));
 const old = path.join(root, '.agents', legacy);
 const dest = path.join(root, '.agents', current);
 const write = (base, file, data) => {

@@ -40,9 +40,9 @@
   <path d="M968 480V536" class="edge"/>
 
   <text x="72" y="160" class="label">宿主 · CODEX</text>
-  <text x="72" y="192" class="node-title">任务会话与 Hook</text>
-  <text x="304" y="192" class="copy">登记主会话的派单提示  /  长会话健康提醒</text>
-  <text x="1208" y="160" text-anchor="end" class="mono">UserPromptSubmit</text>
+  <text x="72" y="192" class="node-title">任务与会话</text>
+  <text x="304" y="192" class="copy">按需查询任务状态  /  手动续接专题</text>
+  <text x="1208" y="160" text-anchor="end" class="mono">On demand</text>
   <text x="72" y="216" class="mono">create_thread · send_message_to_thread · wait_threads</text>
 
   <text x="72" y="292" class="label">候选插件 · SKILLS</text>

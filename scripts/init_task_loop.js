@@ -1266,7 +1266,7 @@ function main() {
     console.log('\n【用户兜底修改提示】:');
     console.log(`若上述专题划分、命名或 ID 需要调整，您随时可以直接打开并手动编辑:`);
     console.log(`  >> ${res.storage_files.sessions_json}`);
-    console.log(`插件与 Hook 均实时读取该文件，改动即刻生效！`);
+    console.log(`下次显式查询时读取更新后的状态。`);
   }
   console.log('================================================================================\n');
 }

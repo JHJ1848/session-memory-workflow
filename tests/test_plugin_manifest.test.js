@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
-const RELEASE_VERSION = '1.8.0';
+const RELEASE_VERSION = '1.9.0';
 
 function runPluginManifestTests() {
   const rootDir = path.resolve(__dirname, '..');
@@ -13,7 +13,6 @@ function runPluginManifestTests() {
   assert.strictEqual(pluginData.name, 'session-memory-workflow', 'plugin name must be session-memory-workflow');
   assert.strictEqual(pluginData.version, RELEASE_VERSION, 'plugin version must match the release candidate');
   assert.ok(pluginData.capabilities, 'plugin must declare capabilities');
-  assert.ok(pluginData.capabilities.skills.includes('skills/subagent'), 'AGY subagent skill must remain in the public plugin');
 
   // Root upgrade keeps task-loop@task-loop while the Codex-only experiment has a separate identity.
   for (const [relativePath, expectedName] of [
@@ -39,57 +38,39 @@ function runPluginManifestTests() {
   const rootMarketplace = JSON.parse(fs.readFileSync(path.join(rootDir, 'marketplace.json'), 'utf8'));
   assert.strictEqual(rootMarketplace.name, 'session-memory-workflow');
   assert.strictEqual(rootMarketplace.plugins[0].name, 'session-memory-workflow');
-  const subagentCodexPolicy = fs.readFileSync(path.join(rootDir, 'skills', 'subagent', 'agents', 'openai.yaml'), 'utf8');
-  assert.ok(subagentCodexPolicy.includes('allow_implicit_invocation: false'), 'Codex must keep subagent explicit without changing AGY exposure');
   
-  // 2. Verify hooks.json
-  const hooksJsonPath = path.join(rootDir, 'hooks.json');
-  assert.strictEqual(fs.existsSync(hooksJsonPath), true, 'hooks.json must exist at root');
-  const hooksData = JSON.parse(fs.readFileSync(hooksJsonPath, 'utf8'));
-  assert.ok(hooksData['session-context-injector'], 'session-context-injector hook must be declared');
-  assert.ok(hooksData['allowlist-safety-gate'], 'allowlist-safety-gate hook must be declared');
-
-  // 2.1 One Codex process owns Main context and the health module dependency.
   const codexManifestPath = path.join(rootDir, '.codex-plugin', 'plugin.json');
   assert.strictEqual(fs.existsSync(codexManifestPath), true, '.codex-plugin/plugin.json must exist');
   const codexManifest = JSON.parse(fs.readFileSync(codexManifestPath, 'utf8'));
-  assert.strictEqual(codexManifest.hooks, './hooks/codex-session-health.json');
-  const codexHooksPath = path.join(rootDir, 'hooks', 'codex-session-health.json');
-  const codexHooks = JSON.parse(fs.readFileSync(codexHooksPath, 'utf8'));
-  assert.deepStrictEqual(Object.keys(codexHooks.hooks), ['UserPromptSubmit']);
-  const codexCommands = codexHooks.hooks.UserPromptSubmit.flatMap(group => group.hooks);
-  assert.strictEqual(codexCommands.length, 1, 'Codex must launch only one advisory process per prompt');
-  assert.strictEqual(codexCommands[0].command, 'node "${PLUGIN_ROOT}/scripts/hooks/codex_main_intake.js"');
-  const codexEntry = fs.readFileSync(path.join(rootDir, 'scripts', 'hooks', 'codex_main_intake.js'), 'utf8');
-  assert.ok(codexEntry.includes("require('./codex_session_health.js')"), 'combined entry must load the health module');
-  for (const script of ['codex_main_intake.js', 'codex_session_health.js']) {
-    assert.strictEqual(fs.existsSync(path.join(rootDir, 'scripts', 'hooks', script)), true, `scripts/hooks/${script} must exist`);
+  assert.deepStrictEqual(codexManifest, JSON.parse(fs.readFileSync(path.join(rootDir, '.codex-plugin/session-memory-workflow/plugin.json'), 'utf8')));
+  assert.strictEqual(codexManifest.author.name, codexManifest.interface.developerName);
+  for (const key of ['logo', 'composerIcon']) {
+    assert.ok(fs.statSync(path.join(rootDir, codexManifest.interface[key])).isFile());
   }
-
+  assert.ok(!('hooks' in codexManifest));
   // 3. Verify rules
   const rulesPath = path.join(rootDir, 'rules', 'task-loop-governance.md');
   assert.strictEqual(fs.existsSync(rulesPath), true, 'rules/task-loop-governance.md must exist');
 
-  // 4. Verify 12 integrated skills (legacy workflow/task-loop/create-task and hook must not exist)
+  // 4. Verify 8 integrated skills (legacy workflow/task-loop/create-task and hook must not exist)
   const expectedSkills = [
     'session-memory-workflow',
     'session-control',
-    'subagent',
-    'init',
     'session-init',
     'new-session',
     'rebuild-session',
-    'project-memory',
     'memory-get',
     'memory-put',
     'memory-init',
-    'session-gotcha-extractor',
   ];
   assert.deepStrictEqual(
     pluginData.capabilities.skills,
     expectedSkills.map((skillName) => `skills/${skillName}`),
-    'plugin.json capabilities.skills must declare the exact 12 integrated skills',
+    'plugin.json capabilities.skills must declare the exact 8 integrated skills',
   );
+  const active = fs.readdirSync(path.join(rootDir, 'skills')).filter(name =>
+    fs.existsSync(path.join(rootDir, 'skills', name, 'SKILL.md')));
+  assert.deepStrictEqual(active.sort(), [...expectedSkills].sort());
   for (const skillName of expectedSkills) {
     const skillPath = path.join(rootDir, 'skills', skillName, 'SKILL.md');
     assert.strictEqual(fs.existsSync(skillPath), true, `skills/${skillName}/SKILL.md must exist`);
@@ -122,40 +103,8 @@ function runPluginManifestTests() {
   assert.strictEqual(zcodeManifest.name, 'session-memory-workflow');
   assert.ok(zcodeManifest.skills, '.zcode-plugin must declare skills component');
 
-  const zcodeHooksPath = path.join(rootDir, 'hooks', 'hooks.json');
-  assert.strictEqual(fs.existsSync(zcodeHooksPath), true, 'hooks/hooks.json must exist for ZCode');
-  const zcodeHooks = JSON.parse(fs.readFileSync(zcodeHooksPath, 'utf8'));
-  assert.ok(zcodeHooks.hooks, 'ZCode hooks.json must use the outer hooks wrapper');
-  const allowedEvents = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Stop'];
-  for (const [eventName, matchers] of Object.entries(zcodeHooks.hooks)) {
-    assert.ok(allowedEvents.includes(eventName), `unsupported ZCode hook event: ${eventName}`);
-    assert.ok(Array.isArray(matchers) && matchers.length > 0, `${eventName} must list matcher entries`);
-    for (const entry of matchers) {
-      assert.ok(Array.isArray(entry.hooks) && entry.hooks.length > 0, `${eventName} matcher must contain hook commands`);
-      for (const h of entry.hooks) {
-        assert.ok(h.type === 'command' || h.type === 'process', 'hook type must be command or process');
-        if (h.type === 'command') {
-          assert.ok(typeof h.timeout === 'number' && h.timeout < 60, 'command timeout must be seconds-valued and small');
-        }
-        assert.ok(
-          h.command.includes('${CLAUDE_PLUGIN_ROOT}') || h.command.includes('${ZCODE_PLUGIN_ROOT}'),
-          'plugin hook command must be plugin-root relative'
-        );
-      }
-    }
-  }
-  // Inject + gate script targets referenced by the ZCode hook config must exist
-  const zcodeHookCommands = JSON.stringify(zcodeHooks);
-  for (const script of ['inject_session_context_zcode.js', 'enforce_allowlist_zcode.js']) {
-    assert.ok(zcodeHookCommands.includes(script), `hooks/hooks.json must reference ${script}`);
-    assert.strictEqual(
-      fs.existsSync(path.join(rootDir, 'scripts', 'hooks', script)),
-      true,
-      `scripts/hooks/${script} must exist`
-    );
-  }
-
-  console.log('Node.js Plugin Manifest & 12 Integrated Skills Tests PASSED!');
+  assert.ok(!zcodeManifest.hooks);
+  console.log('Node.js Plugin Manifest & 8 Integrated Skills Tests PASSED!');
 }
 
 runPluginManifestTests();

@@ -28,10 +28,10 @@ function testInstallToTemp() {
     assert.ok(fs.existsSync(result.dest), 'dest dir must exist');
 
     // 白名单齐备
-    for (const d of ['.zcode-plugin', 'hooks', 'skills', 'scripts', 'templates', 'references', 'config']) {
+    for (const d of ['.zcode-plugin', 'skills', 'scripts', 'templates', 'references', 'config']) {
       assert.ok(fs.existsSync(path.join(result.dest, d)), `dest/${d} must exist`);
     }
-    for (const f of ['plugin.json', 'hooks.json', 'SKILL.md', 'README.md', 'marketplace.json', 'EXPORT-INFO.md']) {
+    for (const f of ['plugin.json', 'SKILL.md', 'README.md', 'marketplace.json', 'EXPORT-INFO.md']) {
       assert.ok(fs.existsSync(path.join(result.dest, f)), `dest/${f} must exist`);
     }
 
@@ -51,15 +51,7 @@ function testInstallToTemp() {
       fs.readFileSync(path.join(result.dest, '.zcode-plugin', 'plugin.json'), 'utf8')
     );
     assert.strictEqual(manifest.name, 'session-memory-workflow');
-    const zcodeHooks = JSON.parse(fs.readFileSync(path.join(result.dest, 'hooks', 'hooks.json'), 'utf8'));
-    const raw = JSON.stringify(zcodeHooks);
-    assert.ok(raw.includes('inject_session_context_zcode.js'));
-    assert.ok(fs.existsSync(path.join(result.dest, 'scripts', 'hooks', 'inject_session_context_zcode.js')));
-
-    // Hook 冒烟: 副本自身可独立出上下文注入
-    const inject = require(path.join(result.dest, 'scripts', 'hooks', 'inject_session_context_zcode.js'));
-    const out = inject.processPayload({ session_id: 'sess_itest', cwd: result.dest, isTest: true, skipDedupe: true }, {});
-    assert.ok(out.hookSpecificOutput.additionalContext.includes('[Plugin: session-memory-workflow | 会话上下文感知]'));
+    assert.ok(!fs.existsSync(path.join(result.dest, 'hooks')));
 
     console.log('Node.js install_zcode_plugin tests PASSED!');
   } finally {

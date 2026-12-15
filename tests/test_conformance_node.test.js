@@ -4,7 +4,6 @@
  *
  * 读取 contracts/fixtures/ 下的黄金一致性测试固件并断言:
  * 1. vendor/vendor-precedence.json: 5级优先级、别名归一化与 TL_VENDOR_AMBIGUOUS 冲突检测;
- * 2. allowlist/allowlist-cases.json: 物理白名单边界拦截、前缀碰撞、路径穿越与豁免路径;
  * 3. state/state-v5-sample.json: Schema v5 结构验证、OCC revision 乐观锁冲突拦截与 v4->v5 迁移.
  */
 
@@ -17,7 +16,6 @@ const rootDir = path.resolve(__dirname, '..');
 const fixturesDir = path.join(rootDir, 'contracts', 'fixtures');
 
 const { resolveVendor, validateStateDocument, writePartition, migrateToV5 } = require('../scripts/task_loop_state');
-const { isPathAllowed } = require('../scripts/hooks/enforce_allowlist');
 
 function loadFixture(relPath) {
   const fullPath = path.join(fixturesDir, relPath);
@@ -87,42 +85,6 @@ function testVendorPrecedenceConformance() {
   console.log('  ✔ Vendor Precedence Conformance PASSED!');
 }
 
-function testAllowlistConformance() {
-  const fixture = loadFixture('allowlist/allowlist-cases.json');
-  const wsRoot = rootDir;
-  console.log(`- Running ${fixture.cases.length} allowlist boundary conformance cases...`);
-
-  for (const tc of fixture.cases) {
-    if (tc.platform && tc.platform !== process.platform) {
-      // Skip platform-specific test cases on other platforms
-      continue;
-    }
-
-    let targetFile = tc.target_file;
-    const allowlist = tc.allowlist.map(entry => entry.replace(/\$\{WS_ROOT\}/g, wsRoot));
-
-    if (targetFile.includes('${WS_ROOT}')) {
-      if (process.platform === 'win32') {
-        const normWs = wsRoot.replace(/\//g, '\\');
-        targetFile = targetFile.replace(/\$\{WS_ROOT\}/g, normWs);
-      } else {
-        // POSIX / Linux
-        if (tc.name === 'unc_prefix_normalized_allowed') {
-          targetFile = '\\\\?\\' + path.join(wsRoot, 'scripts', 'task_loop_state.js');
-        } else {
-          targetFile = targetFile.replace(/\$\{WS_ROOT\}/g, wsRoot).replace(/\\\\/g, '/').replace(/\\/g, '/');
-        }
-      }
-    }
-
-    const isAllowed = isPathAllowed(targetFile, allowlist, wsRoot);
-    const expectedAllowed = tc.expected_decision === 'allow';
-    assert.strictEqual(isAllowed, expectedAllowed, `[${tc.name}] target '${targetFile}' expected decision '${tc.expected_decision}', but got '${isAllowed ? 'allow' : 'deny'}'`);
-  }
-
-  console.log('  ✔ Allowlist Boundary Conformance PASSED!');
-}
-
 function testStateV5Conformance() {
   const fixture = loadFixture('state/state-v5-sample.json');
   console.log(`- Running state Schema v5 & OCC conformance cases...`);
@@ -171,7 +133,6 @@ function runAll() {
   console.log(' Golden Fixture Conformance Runner (Node.js)');
   console.log('====================================================');
   testVendorPrecedenceConformance();
-  testAllowlistConformance();
   testStateV5Conformance();
   console.log('ALL Golden Fixture Conformance Node.js Tests PASSED SUCCESSFULLY!\n');
 }

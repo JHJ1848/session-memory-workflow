@@ -1,6 +1,6 @@
 # Gotcha 场景与陷阱条目契约 (gotcha-contract.md)
 
-本文档定义 `session-gotcha-extractor` 的数据字段、双层存储路由、版本演进与路径安全边界。
+本文档定义 `memory-put` 的数据字段、双层存储路由、版本演进与路径安全边界。
 
 ---
 

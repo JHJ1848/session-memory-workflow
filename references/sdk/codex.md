@@ -4,38 +4,7 @@
 
 ## 0. 稳定适配边界
 
-Hook 兼容性按厂商隔离：Codex 不提供 AGY 的 `PreInvocation` 协议，但支持自己的 `UserPromptSubmit` 等生命周期 Hook。`.codex-plugin/plugin.json` 为 Codex 单独指定 `hooks/codex-session-health.json`；AGY/ZCode Hook 配置保持原样。Codex 插件 Hook 需要宿主信任当前定义；静态文件存在不等于运行时已加载。
-
-```json
-[
-  {
-    "supported": "已知 thread 的 CLI 队列派单",
-    "command": "codex queue --thread <id> --message <text>",
-    "success_condition": "仅 CLI exit code 0 返回 SUBMITTED"
-  },
-  {
-    "degraded": "显式 --resume 的批处理续接",
-    "command": "codex exec resume <id> - (prompt via stdin)",
-    "success_condition": "仅显式选择且 CLI exit code 0 返回 SUBMITTED"
-  },
-  {
-    "unsupported": "AGY PreInvocation 协议、直接写 .codex/sessions、按 UUID 猜测 AGY"
-  },
-  {
-    "experimental_only": "codex app-server JSON-RPC；Desktop App Tools 只有在宿主实际暴露时才可按本规范调用"
-  }
-]
-```
-
-`scripts/providers/codex_session_dispatch.js/.py` 在未执行、CLI 缺失或非零退出时只返回 `PREPARED_ONLY`，不会伪造成功或写入 `.codex/sessions`。`exec resume` 使用参数 `-` 并通过 stdin 传递 prompt，避免 prompt 被 CLI 解析为选项。
-
-### 0.1 Codex 长会话提醒与轮换
-
-Codex 的 `UserPromptSubmit` 只启动一个命令。先核对当前项目的会话登记，再读取当前 transcript 的有界首行验证顶层身份。关联的 Git worktree 缺少本地登记时，通过 Git 的双向指针确认归属后读取主工作区登记。仅已登记 Main 收到以 `[WORK]` 开头的任务时获得一次短提示，符合条件的已登记主会话或专题可收到健康提醒。身份、格式或登记无法确认时跳过。达到 8 MiB 或 30 天时提醒，16 MiB 或 60 天时升级，同一档位七天内只提醒一次。提醒只在提交消息时触发。冷却状态保存在插件数据目录。
-
-Main 去重最多读取 transcript 末尾 64 KiB，并与身份校验共用一次文件打开。确认同一条完整派单提示在最新上下文边界后仍存在时，沿用已有提示。首轮、上下文压缩后缺少提示或证据不完整时补发。健康提醒独立判定。
-
-需要换代时使用 [rebuild-session](../../skills/rebuild-session/SKILL.md)。以旧会话物理转录和项目记忆整理交接，在同一项目创建同名独立会话。核验新 `threadId` 与工作环境后，切换原绑定，再归档旧会话。归档保留旧转录。健康提醒仅提示用户启动这项流程。
+本插件仅在用户请求时操作会话。会话重建需检查身份与转录元数据。
 
 ### 0.2 Provider 解耦入口
 
@@ -321,8 +290,8 @@ CLI: 消费 stdout/JSONL，按事件顺序记录状态；无输出或非零退�
 ```
 
 ```text
-[Hook 门禁]
-Codex 不执行 PreInvocation/PreToolUse。执行前先校验 vendor=codex、thread_id 已登记、
+[派单核对]
+执行前先校验 vendor=codex、thread_id 已登记、
 module_key 在 allowlist；任一条件不满足即拒绝并返回 PREPARED_ONLY，禁止自动注入或物理拦截声明。
 ```
 

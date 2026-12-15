@@ -115,9 +115,4 @@ description: "[session-memory-workflow] Google Antigravity native subagent orche
 
 ---
 
-## 五、关联文档与受控记忆 (References)
-* **专题受控记忆**: [`docs/memory/subagent.md`](../../docs/memory/subagent.md)
-* **AGY SDK 原生规范**: [`references/sdk/agy.md`](../../references/sdk/agy.md)
-* **官方规范归档**: [`references/sdk/antigravity-official-docs.md`](../../references/sdk/antigravity-official-docs.md)
-* **受控记忆主索引**: [`docs/MEMORY.md`](../../docs/MEMORY.md)
-* **默认兜底工作流**: [`references/default-fallback-workflow.md`](../../references/default-fallback-workflow.md)
+参见 [AGY SDK](../../references/sdk/agy.md) 和[任务交接](../../references/dispatch-contract.md)。

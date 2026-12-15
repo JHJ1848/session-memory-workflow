@@ -4,16 +4,13 @@
 
 ## 1. 编排方式分流与适用场景
 
-按任务规模、并发度与领域持续性选择最合适的推进方式，不强制全部走跨会话派单：
+只读取证和讨论不写入。修改限授权范围。优先复用已有专题，不因任务规模自动派单。AGY 专属能力见该宿主的 `subagent` 入口。
 
-1. 旧 explore 只读取证，discuss 仅讨论。旧 dev、bugfix、bugfix-dev 按授权范围执行，先核实历史意图，按正常入口验收。
-- **并行扇出 / 阶段流水线（AGY 原生推荐）**：面向多文件、多检查角度或分阶段聚合的批处理任务，使用 `/run-workflow`（`run_workflow`）。
-- **多角色团队协作 / 共享看板（AGY 原生推荐）**：面向需要共享看板、多角色并行或独立沙箱隔离的任务，使用 `/swarm` 或 `invoke_subagent`。
-- **长期领域沉淀 / 跨轮次 KV Cache**：面向需要长期积累领域上下文、跨会话协同或跨宿主（Antigravity / Codex / Claude Code / ZCode）持久化追踪的专题，复用或新建长期专题物理会话（[session-init](../session-init/SKILL.md) / [new-session](../new-session/SKILL.md) / [rebuild-session](../rebuild-session/SKILL.md)），专题命名统一采用 `[序号]-[xxx]`（示例：`[01]-[xxx]`）。
+用户指定 Gemini / AGY 时由 Codex 统筹验收，官方 `agy` 执行。只清理子进程继承的其他宿主身份变量，保留权限与沙箱。核对工作区、专题和 `conversation_id` 后用 `--conversation` 续接，禁止猜测最近会话。共享项目记忆，绑定按厂商分区。同一任务只设一个写入者。
 
 ## 2. 独立任务定界与定位
 
-选择跨专题协作或用户明确要求独立开任务/派单时，先按目标项目的 `AGENTS.md` 与当前宿主分区核对主会话身份和权限（缺少主会话登记时先走 [session-init](../session-init/SKILL.md)）。以一个独立任务为单位保留任务 ID、标题、用户原始需求、职责范围、验收条件和验证方式。将只读取证标为 `EXPLORE`，把已授权的代码或配置修改标为 `WORK`，后者需要项目相对路径白名单（Allowlist）。
+选择跨专题协作或用户明确要求独立开任务/派单时，先按目标项目的 `AGENTS.md` 与当前宿主分区核对主会话身份和权限（缺少主会话登记时先走 [session-init](../../session-init/SKILL.md)）。以一个独立任务为单位保留任务 ID、标题、用户原始需求、职责范围、验收条件和验证方式。将只读取证标为 `EXPLORE`，把已授权的代码或配置修改标为 `WORK`，后者需要项目相对路径白名单（Allowlist）。
 
 WORK 明确目标、写入白名单和验收条件，交付列出改动、证据与未验证项。
 
@@ -29,7 +26,7 @@ node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" -
 
 ## 3. 选择派遣模式
 
-读取目标项目的派单规范和适用的 `config/user_preferences.json`，取 `main_session_policy.enable_file_state_machine`。默认轻量模式直接发送带任务 ID 的正文，复用已有会话注册；本次派单无需新增 `todo.json`、派单包或租约。若宿主的写入 Hook 需要机器可读白名单，按该项目已配置的途径核对本次任务白名单可达；正文里的路径仅供接收人阅读。
+读取目标项目的派单规范和适用的 `config/user_preferences.json`，取 `main_session_policy.enable_file_state_machine`。默认轻量模式直接发送带任务 ID 的正文，复用已有会话注册；本次派单无需新增 `todo.json`、派单包或租约。白名单用于任务定界和核验，权限由宿主控制。
 
 文件状态机已开启时，按下一节准备派单包后再发信。用户仅要求草稿或预览时，返回拟派发内容及目标，跳过会产生租约或派单包的命令。
 
@@ -39,7 +36,7 @@ node "$pluginRoot/scripts/query_task_loop_state.js" --workspace "$projectRoot" -
 
 - `sessions.json` 是主会话及专题注册表。通过 Query CLI 查绑定。
 - `topics.json` 保存已登记的专题定义。用它核对职责范围。
-- `todo.json` 的 `items[]` 保留各任务。预检和生成器读取 `state`，预检还要求 `confirmation: "approved"`；Schema 与现有写入 Hook 读取 `status`，Hook 从任务外层读取 `assignee_thread_id` 和 `allowlist`。任务准备使用现有状态管理流程，沿用文件已有 `schema_version` 与其他任务。
+- `todo.json` 的 `items[]` 保留各任务。预检和生成器读取 `state`，预检还要求 `confirmation: "approved"`；状态字段与任务白名单按当前 Schema 保存。任务准备使用现有状态管理流程，沿用文件已有 `schema_version` 与其他任务。
 - `policy.json` 是项目调度策略。当前生成器在内部请求 25 分钟租约，不通过该文件读取时长。
 - `lease.json` 记录 `task_id`、`run_id`、`acquired_at`、`expires_at`。生成器会申请租约，先不单独申请。当前实现没有提供可靠的并发互斥保证，文件模式的调度器应串行操作同一队列。
 - `dispatch/<run-id>.json` 是生成的派单包。以生成器回执的 `packet_path` 定位。若项目维护 `run-journal.jsonl`，用已有状态流程记录派发与验收证据。
@@ -76,7 +73,7 @@ $task | Select-Object id, state, status, confirmation, assignee_thread_id, allow
 
 1. 用下面第一条执行派单前置检查。只有 `action: "DISPATCH"` 且 `item_id` 等于本次任务才执行第二条。生成器取首个 `state` 不为 `done` 或 `cancelled` 的事项，命令参数无法选择任务 ID。遇到 `DISCUSS`、`NOOP` 或 `INVALID` 时按原因处理，保留已有队列次序。
 2. 为执行回合取唯一的 `$runId`（例如 UUID）。同一回合继续使用同一 ID。生成成功返回 `action: "PREPARED"` 和 `packet_path`。读取包后，对照本轮任务核实 `task_id`、`run_id`、`target_thread_id`、目标、白名单及验收条件。省略 `agent_goal.allowlist` 会得到 `["*"]`，应明确填写并按授权核对。包内的 `authorization` 默认值不会扩大用户授予的 Git 或写入权限。将核对后的派单包信息与第 2 节正文一起发送，保留正文中的原始需求及限制。
-3. 有发送回执后，按当前项目的状态更新途径将这项任务记为已派发（例如 `state` 和 `status` 均为 `dispatched`）。在获得验收结果或中止本回合后，用第三条释放本回合租约。检查 `lease.json` 的所有者，`NOOP / run_id_mismatch` 表示其他回合持有。包生成或发送失败后，先核实回合状态，避免重复发送或清除其他回合的锁。旧派单包可能被写入 Hook 按目标会话读取，结束时按已有流程归档失效的派单包。
+3. 有发送回执后，按当前项目的状态更新途径将这项任务记为已派发（例如 `state` 和 `status` 均为 `dispatched`）。在获得验收结果或中止本回合后，用第三条释放本回合租约。检查 `lease.json` 的所有者，`NOOP / run_id_mismatch` 表示其他回合持有。包生成或发送失败后，先核实回合状态，避免重复发送或清除其他回合的锁。
 
 预检并确认返回的是本次任务。
 
@@ -121,7 +118,7 @@ claude -p --resume "$targetId" "$message" --output-format json
 
 ## 6. 验收、阻塞与退回
 
-回报任务 ID、接收专题、实际派发状态和可用证据。收件回执仅确认请求已提交。交付前核对实际加载的 Skill、变更文件（Diff 白名单）、业务断言与可观察验收结果，以及失败或未验证事项；需要人工核验时给出最短操作路径和预期结果，超范围先对齐授权。按项目规则验收后再把该任务标为完成；验收未通过则回原专题继续同一任务。若发信状态不明，先用宿主回执或目标会话记录核对，再决定是否重试。确认归档的知识走 `memory-put`，跨项目经验走 `session-gotcha-extractor`。
+回报任务 ID、接收专题、实际派发状态和可用证据。收件回执仅确认请求已提交。交付前核对实际加载的 Skill、变更文件（Diff 白名单）、业务断言与可观察验收结果，以及失败或未验证事项；需要人工核验时给出最短操作路径和预期结果，超范围先对齐授权。按项目规则验收后再把该任务标为完成；验收未通过则回原专题继续同一任务。若发信状态不明，先用宿主回执或目标会话记录核对，再决定是否重试。确认归档的知识走 `memory-put`。
 
 ## 7. 会话控制六大能力与双向文档索引
 

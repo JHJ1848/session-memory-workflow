@@ -90,6 +90,47 @@ try {
   put(detail, '过往方案', '--validity', 'superseded');
   const past = run('get', '--query', '过往方案', '--limit', '1');
   assert.deepEqual(past.documents[0].validity, ['superseded']);
+  assert.equal(past.outcome, 'history_only');
+  assert.equal(past.documents[0].evidence_status, 'superseded');
+  assert.equal(past.documents[0].path, detail);
+  assert.ok(past.next_step);
+  // Stop-word-only explicit query returns no_match; omitted query still reads main memory.
+  const stopOnly = run('get', '--query', '是否');
+  assert.equal(stopOnly.outcome, 'no_match');
+  assert.equal(stopOnly.documents.length, 0);
+  assert.ok(stopOnly.unresolved_terms.length > 0);
+  assert.equal(run('get').outcome, 'direct_read');
+  // Partial coverage (object hits, key condition misses) must report partial & unresolved_terms in compact and --full.
+  const partial = run('get', '--query', '数据上传是否支持跨境汇款？');
+  assert.equal(partial.outcome, 'partial');
+  assert.ok(partial.documents.length > 0 && partial.documents.every(d => !('_eval' in d)));
+  assert.ok(partial.unresolved_terms.some(t => t.includes('跨境') || t.includes('汇款')));
+  const partialFull = run('get', '--query', '数据上传是否支持跨境汇款？', '--full');
+  assert.equal(partialFull.outcome, 'partial');
+  assert.ok(partialFull.documents.every(d => !('_eval' in d) && 'raw_content' in d));
+  assert.ok(partialFull.unresolved_terms.some(t => t.includes('跨境') || t.includes('汇款')));
+  // User --alias supplements recall without forcing full coverage.
+  assert.equal(run('get', '--query', '注册', '--alias', '不存在别名XYZ').outcome, 'matched');
+  // Natural Chinese status query, full/compact parity, tree/target outcomes, and zero false positive on unrelated query.
+  const natural = run('get', '--query', '现在离线设备还会保留旧格式吗？');
+  assert.equal(natural.status, 'retrieved');
+  assert.equal(natural.outcome, 'matched');
+  assert.equal(natural.evidence_basis.intent, 'status_check');
+  assert.ok(natural.documents.some(d => d.path === detail && d.content.includes('离线设备仍在使用旧格式')));
+  const naturalFull = run('get', '--query', '现在离线设备还会保留旧格式吗？', '--full');
+  assert.equal(naturalFull.outcome, 'matched');
+  assert.ok(naturalFull.documents.some(d => d.path === detail && d.raw_content === read(detail)));
+  assert.equal(run('get', '--target', topic).outcome, 'direct_read');
+  assert.equal(run('get', '--tree', '--query', '数据上传').outcome, 'matched');
+  const unrelated = run('get', '--query', '火星旅游项目的签证配置流程怎么办理？');
+  assert.equal(unrelated.status, 'retrieved');
+  assert.equal(unrelated.outcome, 'no_match');
+  assert.equal(unrelated.documents.length, 0);
+  assert.equal(unrelated.files.length, 0);
+  assert.ok(unrelated.unresolved_terms.length > 0);
+  const unrelatedFull = run('get', '--query', '火星旅游项目的签证配置流程怎么办理？', '--full');
+  assert.equal(unrelatedFull.outcome, 'no_match');
+  assert.equal(unrelatedFull.documents.length, 0);
   put(detail, '外部建议', '--trust-level', 'external_untrusted', '--facts', '未核实的假设');
   assert.equal(run('get', '--query', '外部建议').documents[0].trust_level, 'external_untrusted');
   const files = [main, topic, detail, history];
@@ -101,12 +142,38 @@ try {
   assert.ok(review.findings.every(item => item.path === detail && item.line > 0));
   assert.deepEqual(files.map(read), beforeReview);
   assert.ok(!JSON.stringify(review).includes('只放行试点'));
-  fs.writeFileSync(path.join(root, main), '# 旧索引\n[上传](memory/upload.md#现状)\n');
+  const legacyChange = 'docs/change/legacy-sync-history.md';
+  fs.writeFileSync(path.join(root, legacyChange), '# 历史同步\n旧版全量轮询已停用，早期曾用于自动同步字段映射，仅作历史记录。\n');
+  fs.writeFileSync(path.join(root, topic), read(topic) + '\n\n当前专题说明：自动同步字段映射仍需人工核对。\n');
+  fs.writeFileSync(path.join(root, main), [
+    '# 旧索引',
+    '[上传](memory/upload.md#现状)',
+    '[历史同步](change/legacy-sync-history.md)',
+    '```json',
+    JSON.stringify([{ topic_key: 'upload', standard_title: '数据上传', doc_path: topic, summary: '上传与字段映射', keywords: ['field_map'] }]),
+    '```',
+  ].join('\n') + '\n');
   fs.writeFileSync(path.join(root, 'AGENTS.md'), '# rules\n');
   const old = run('get', '--mode', 'keep', '--query', '是否做注册');
   assert.equal(run('inspect', '--review').review.status, 'not_ready');
   assert.ok(old.files.includes(topic));
+  assert.equal(old.outcome, 'legacy_unmanaged');
+  assert.ok(old.documents.length <= 3 && old.documents.every(d => d.evidence_status !== 'active' && !('_eval' in d)));
   assert.ok(run('get', '--mode', 'keep', '--alias', '注册').files.includes(topic));
+  const oldNatural = run('get', '--mode', 'keep', '--query', '当前系统是否还会自动同步字段映射？');
+  assert.equal(oldNatural.outcome, 'legacy_unmanaged');
+  assert.equal(oldNatural.documents[0].path, topic);
+  assert.equal(oldNatural.documents[0].evidence_status, 'legacy_unmanaged');
+  assert.ok(oldNatural.documents[0].content.includes('[旧框架未受管]'));
+  const oldHistoryOnly = run('get', '--mode', 'keep', '--query', '旧版全量轮询是否已停用？');
+  assert.equal(oldHistoryOnly.outcome, 'history_only');
+  assert.equal(oldHistoryOnly.evidence_basis.framework, 'kept_legacy_memory');
+  assert.equal(oldHistoryOnly.documents[0].path, legacyChange);
+  assert.equal(oldHistoryOnly.documents[0].evidence_status, 'legacy_history');
+  assert.ok(oldHistoryOnly.documents[0].content.includes('[旧框架历史变更]'));
+  const oldUnrelated = run('get', '--mode', 'keep', '--query', '火星旅游签证怎么办理');
+  assert.equal(oldUnrelated.outcome, 'no_match');
+  assert.equal(oldUnrelated.documents.length, 0);
   console.log('Project memory scene regression passed');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

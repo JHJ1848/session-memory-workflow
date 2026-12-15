@@ -163,7 +163,8 @@ function prepare(workspace, apply = false) {
       result.backup = path.relative(root, backup);
       result.conflicts = [...conflicts];
       const previous = path.join(backup, current);
-      fs.cpSync(dest, previous, { recursive: true });
+      // Use the filtered copy path: Windows Node 24.11 can misencode non-ASCII destinations.
+      fs.cpSync(dest, previous, { recursive: true, filter: () => true });
       check(previous, primary);
       check(dest, primary);
       check(old, files);

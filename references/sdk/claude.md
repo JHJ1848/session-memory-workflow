@@ -1,6 +1,6 @@
 # Anthropic Claude Code 会话与集成 SDK 规范
 
-本文档定义 `task-loop` 中与 Anthropic Claude Code 会话感知、任务派发与 Hooks 事件管道的标准集成方式。
+本文档定义 `task-loop` 中与 Anthropic Claude Code 会话感知、任务派发的标准集成方式。
 
 ---
 
@@ -8,12 +8,6 @@
 
 ```json
 [
-  {
-    "category": "获取当前会话 ID (方式 A: Hook 注入)",
-    "mechanism_or_tool": "Hooks stdin JSON",
-    "signature": "stdin JSON -> .session_id",
-    "description": "Hook 进程从 stdin JSON 公共字段读取当前会话 ID；无官方 CLAUDE_SESSION_ID 环境变量。SessionStart 纯文本 stdout 自动注入会话上下文；UserPromptSubmit 经 hookSpecificOutput.additionalContext 注入。"
-  },
   {
     "category": "获取活动会话 (方式 B: agents 查询)",
     "mechanism_or_tool": "claude agents --json",
@@ -61,12 +55,6 @@
     "mechanism_or_tool": "CLI 旗标",
     "signature": "--permission-mode <mode> / --allowedTools / --disallowedTools",
     "description": "权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan；外层 loop 可为 worker 下发专属 --settings <file>。"
-  },
-  {
-    "category": "钩子与事件观测",
-    "mechanism_or_tool": "Hooks",
-    "signature": "UserPromptSubmit / Stop / SubagentStop / SessionStart / SessionEnd / PreToolUse / PostToolUse / PreCompact",
-    "description": "stdin JSON 公共字段：session_id、transcript_path、cwd、hook_event_name；exit code 2 可阻断对应动作。"
   },
   {
     "category": "Agent SDK (程序化编排)",
@@ -217,26 +205,10 @@ node scripts/providers/get_claude_project_sessions.js . --inspect
     "mitigation": "改为保留任务；确需删除则随后调用 unarchive 恢复（归档仅是可逆移除，不丢会话内容）"
   },
   {
-    "gotcha": "App 侧 local_* 与 CLI/hook 裸 UUID 是两套命名空间",
-    "impact": "用 local_* 绑定专题会失败（Hook 的 PreToolUse 按裸 UUID 校验会话注册）",
-    "mitigation": "一律先 resolve 成裸 UUID 再写入 sessions.json"
-  },
-  {
     "gotcha": "CLI 子进程拿不到宿主凭据",
     "evidence": "子进程中 claude -p / claude stop 均返回 'Not logged in'；CLAUDE_CODE_HOST_AUTH_ENV_VAR 指向的令牌只注入宿主自身拉起的子进程",
     "impact": "不能靠 shell 调用 claude CLI 完成抓取会话或管理后台代理",
     "mitigation": "会话管理一律走宿主 MCP 工具面"
-  },
-  {
-    "gotcha": "插件治理门禁要求会话已注册",
-    "evidence": "未注册会话的文件写入被 PreToolUse 拒绝：'is missing, unregistered, or mismatched for vendor'",
-    "impact": "vendors.claude 分区不存在时，Claude 侧所有写操作被拒，表现为插件对 Claude Code 完全不可用",
-    "mitigation": "先执行 scripts/init_task_loop.js --vendor claude --main-session <当前会话UUID> 建立分区"
-  },
-  {
-    "gotcha": "主会话只能写治理/状态文件",
-    "scope": ".agents, docs, rules, templates, references, config, AGENTS.md, plugin.json, hooks.json",
-    "impact": "scripts/ 与 skills/ 与 tests/ 必须派单给专题会话，主会话直接写同样被拒"
   },
   {
     "gotcha": "App 会话列表在磁盘上无可读来源",

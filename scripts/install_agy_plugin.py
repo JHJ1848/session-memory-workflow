@@ -1,4 +1,4 @@
-"""Compatibility CLI. Share the transactional Node installer with the AGY hooks."""
+"""Compatibility CLI. Share the transactional Node installer for AGY."""
 import subprocess
 import sys
 from pathlib import Path

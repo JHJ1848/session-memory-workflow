@@ -1,6 +1,29 @@
 {
   "name": "session-memory-workflow",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "skills": "./skills/",
-  "hooks": "./hooks/codex-session-health.json"
+  "description": "通过项目记忆和任务记录续接工作，追溯设计决定、排查过程与待验收事项。",
+  "author": {
+    "name": "敬叫唤",
+    "email": "486312610@qq.com",
+    "url": "https://github.com/JHJ1848"
+  },
+  "license": "MIT",
+  "interface": {
+    "displayName": "Session Memory Workflow",
+    "shortDescription": "续接项目任务，追溯决策与排查进度",
+    "longDescription": "在本地项目中按需检索专题、追溯决策、查看任务状态或续接会话。经确认后归档变更。会话工具需 Node.js 18+，项目记忆功能建议 Node.js 20+，会话能力取决于宿主。",
+    "developerName": "敬叫唤",
+    "category": "Developer Tools",
+    "capabilities": [],
+    "websiteURL": "https://github.com/JHJ1848/session-memory-workflow",
+    "supportURL": "https://github.com/JHJ1848/session-memory-workflow/issues",
+    "defaultPrompt": [
+      "打开项目状态，标出待确认的任务。",
+      "查找这个功能上次改动的原因和验收结论。",
+      "整理本次变更，先给我看准备归档的内容。"
+    ],
+    "composerIcon": "./assets/jiaohuan.jpg",
+    "logo": "./assets/jiaohuan.jpg"
+  }
 }

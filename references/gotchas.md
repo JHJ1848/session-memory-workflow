@@ -210,4 +210,4 @@ function spawnIsolatedSession(title, prompt, targetWsRoot) {
 当在 `task-loop` 日常演进或业务项目中排查出新的典型事故、底层 Bug 或协议陷阱时：
 1. **新建 Gotcha 条目**: 在本文件中追加 `GOTCHA-00X` 章节，遵循 `[事故背景 -> 根因剖析 -> 防御契约 -> 代码范例]` 的标准结构；
 2. **同步受控记忆与文档**: 在 `docs/memory/*.md` 与 `references/` 对应专业规范中引用该 Gotcha 编号；
-3. **固化自动化防护**: 尽可能将 Gotcha 转换为 `scripts/hooks/` 钩子拦截逻辑、`tests/` 自动化测试或 `templates/prompt_templates.json` 强规则，实现技术防线的自动化闭环。
+3. 只有经确认的经验才写入项目记忆。

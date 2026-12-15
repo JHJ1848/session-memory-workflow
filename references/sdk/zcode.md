@@ -1,6 +1,6 @@
 # [SDK] ZCode (Z.ai) 深度对接规范
 
-本文档为 `task-loop` 在 **ZCode 宿主**环境下的 Tier 3 深度契约，覆盖会话存储拓扑、SessionProvider 六大标准原语映射、Hook 生命周期 I/O 协议、子代理编排与插件接入方式。单主干架构下 (master 唯一维护分支)，ZCode 厂商能力的代码适配器 (Provider/Hook/安装器) 与本指导文档同库分层存放: 代码对其他宿主惰性无害，本档是唯一厂商知识收敛点。
+本文档记录 ZCode 会话存储与按需调用方式。
 
 > 适用版本基线: ZCode Desktop / CLI 3.9.x（win32-x64 实测）。文中所有路径均为用户主目录相对路径，严禁硬编码绝对系统路径。
 
@@ -47,8 +47,8 @@
 [
   {
     "primitive": "get_current_session_id",
-    "zcode_mapping": "Hook stdin payload 的 session_id 字段；进程环境变量 ZCODE_SESSION_ID 或 CLAUDE_SESSION_ID（宿主双别名等价注入）",
-    "implementation": "scripts/hooks/*_zcode.js|.py 的 extract_session_id()"
+    "zcode_mapping": "使用宿主提供的正式会话 ID，按厂商分区核对",
+    "implementation": "按宿主提供的正式 ID 核对"
   },
   {
     "primitive": "scan_project_sessions(project_root)",
@@ -110,121 +110,3 @@
 ```
 
 ---
-
-## 三、Hook 生命周期契约 (Hooks Contract)
-
-### 1. 七大支持事件与注册格式
-
-```json
-[
-  { "event": "SessionStart", "match_value": "startup | resume | clear | compact" },
-  { "event": "UserPromptSubmit", "match_value": "提示词文本正则" },
-  { "event": "PreToolUse", "match_value": "工具名大小写敏感正则 (Edit|Write|MultiEdit|NotebookEdit); 别名 Task<->Agent, ApplyPatch 归一化为 Write/Edit" },
-  { "event": "PermissionRequest", "match_value": "工具名正则" },
-  { "event": "PostToolUse", "match_value": "工具名正则" },
-  { "event": "PostToolUseFailure", "match_value": "工具名正则" },
-  { "event": "Stop", "match_value": "响应预览正则" }
-]
-```
-
-配置物理位置二选一: 插件级 `hooks/hooks.json`（外层必须含 `"hooks"` 包裹，插件存在时 hook runner 自动启用）; 配置文件级 `~/.zcode/cli/config.json` 或 `<repo>/.zcode/config.json` 的 `hooks.events.*`（默认关闭，必须显式 `enabled: true`）。
-
-### 2. stdin 输入 (Claude Code 兼容双命名)
-
-```json
-{
-  "snake_case_primary": ["session_id", "transcript_path", "cwd", "hook_event_name", "tool_name", "tool_input", "tool_use_id", "agent_type", "permission_mode"],
-  "camel_case_passthrough": ["sessionId", "transcriptPath", "hookEventName", "toolName", "toolInput"],
-  "transcript_semantics": "transcript_path 指向每次触发时临时生成的 transcript.jsonl 快照，非持久路径"
-}
-```
-
-### 3. stdout 输出 (严格 schema，多余键直接判失败)
-
-```json
-[
-  {
-    "events": ["SessionStart", "UserPromptSubmit"],
-    "success_shape": "{ \"hookSpecificOutput\": { \"hookEventName\": \"<同名事件>\", \"additionalContext\": \"...\" }, \"suppressOutput\": true }"
-  },
-  {
-    "events": ["PreToolUse"],
-    "deny_shape": "{ \"hookSpecificOutput\": { \"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow|ask|deny\", \"permissionDecisionReason\": \"...\" } }",
-    "allow_convention": "放行时输出空 stdout 且 exit code 0（最稳，规避多余键校验）"
-  },
-  {
-    "exit_codes": "0 = 通过; 2 = PreToolUse/PermissionRequest 阻断; 其他非零 = 运行错误(记日志不阻断)"
-  }
-]
-```
-
-### 4. 模板变量与环境变量
-
-`${CLAUDE_PROJECT_DIR}` / `${ZCODE_PROJECT_DIR}`（工作区根）、`${CLAUDE_SESSION_ID}` / `${ZCODE_SESSION_ID}`、插件专属 `${CLAUDE_PLUGIN_ROOT}` / `${ZCODE_PLUGIN_ROOT}`（插件根目录）。双前缀完全等价; 本插件命令统一使用 `${CLAUDE_PLUGIN_ROOT}` 以同时兼容 `.claude-plugin/` 兼容加载。`type:"command"` 的 timeout 单位为秒，`type:"process"` 的 timeoutMs 单位为毫秒。
-
----
-
-## 四、task-loop 差异适配矩阵 (AGY -> ZCode)
-
-```json
-[
-  { "capability": "每轮瞬态上下文注入", "agy": "PreInvocation + injectSteps[ephemeralMessage]", "zcode": "UserPromptSubmit(+SessionStart) + additionalContext (additionalContext 即同语义瞬态注入)" },
-  { "capability": "写文件白名单硬门禁", "agy": "PreToolUse(matcher=replace_file_content|write_to_file|...) decision:allow/deny", "zcode": "PreToolUse(matcher=Edit|Write|MultiEdit|NotebookEdit) permissionDecision:deny/空静默放行(exit 0)" },
-  { "capability": "历史会话反向内省", "agy": "~/.gemini/antigravity/brain/*/transcript.jsonl", "zcode": "db.sqlite(sqlite3 ro) + rollout/model-io-sess_*.jsonl" },
-  { "capability": "当前会话 ID", "agy": "stdin.conversationId / ANTIGRAVITY_CONVERSATION_ID", "zcode": "stdin.session_id / ZCODE_SESSION_ID / CLAUDE_SESSION_ID" },
-  { "capability": "子代理编排", "agy": "invoke_subagent / define_subagent / manage_subagents + Reactive Wakeup", "zcode": "Tier1: Agent(Task) 工具同步并发; Tier2: zcode -p 无头顶层会话 (scripts/providers/spawn_zcode_session.*); 无动态模板定义" },
-  { "capability": "持久顶层专题会话", "agy": "agentapi new-conversation + send_message", "zcode": "Tier2: zcode --cwd -p 无头新建 + --resume 续接 (需先 login-api-key 或 zcode login); 会话登记 sessions.json 后经 dispatch 包或 CLI 续接交接" },
-  { "capability": "常驻规则注入", "agy": "plugin capabilities.rules (rules/task-loop-governance.md 自动加载)", "zcode": "Plugin 无 rules 执行位; 由 SessionStart/UserPromptSubmit Hook 注入压缩版治理提示与文档指针" }
-]
-```
-
----
-
-## 五、插件接入与验证 (Integration & Verification)
-
-1. **目录形态**: 仓库根提供 `.zcode-plugin/plugin.json`（`name` 必须匹配 `^[a-z0-9][a-z0-9._-]{0,127}$`），声明 `skills` 组件; Hook 以 `hooks/hooks.json` 存在即可被自动发现（插件钩子免 enabled 门禁）。
-2. **本地装载**: ZCode 设置 -> Plugin Management -> Discover -> 从本地目录添加仓库根; 或按 Marketplace 规范发布。
-3. **自检步骤**: Settings -> Plugin Management 打开 task-loop 详情页确认各 Hook 为 runnable; 手工运行 `node scripts/hooks/inject_session_context_zcode.js --event SessionStart < sample-payload.json` 校验 stdout JSON。
-4. **实验证据**: 任何 Hook 改动的交付证据 = 采样 payload 全链路实跑记录 + tests/test_hooks_zcode.* 测试 Exit Code 0。
-
----
-
-## 六、ZCode 宿主附加规范 (原 ZCode 分支 Skill 小节折叠归档)
-
-通用技能文档 (skills/*) 保持厂商中立; 本节收敛原 ZCode 分支在 Skill 层的全部附加约束，ZCode 宿主的智能体在执行 init / new-session / 派单流程时必须叠加遵循。
-
-```json
-[
-  {
-    "rule_id": "ZC-1 强制用户提示 (不可省略)",
-    "behavior": "经 spawn_zcode_session Provider 拉起会话成功后, 输出 JSON 携带 user_notice_must_relay 字段; 智能体必须将该字段内容原样转达给用户, 严禁省略。",
-    "notice_content": "新会话已落库但桌面端侧边栏为内存快照, 需完全重启 ZCode (或切换项目后切回) 才会显示; 会话本身可立即经 send 子命令续接派单。",
-    "rationale": "ZCode 0.16.5 桌面端不监听 db.sqlite 外部写入; 该限制可能随版本更新消除, 届时仅需删除本条与 Provider 内对应字段, 通用流程零改动。"
-  },
-  {
-    "rule_id": "ZC-2 首次使用建议 (复用优先)",
-    "behavior": "首次在 ZCode 中加载本插件时, 优先盘点并复用现有项目已有的历史会话 (scripts/find_project_sessions.py --vendor zcode) 与既有 docs/memory/*.md 记忆文档, 经 init 完成 1:1 对齐; 确无既有资产时才走 new-session 新建。"
-  },
-  {
-    "rule_id": "ZC-3 零本机信息约束 (安全红线)",
-    "behavior": "本厂商适配层产出的记忆文档、会话引导词、确认卡与所有用户可见输出中, 严禁出现本机绝对路径 (盘符路径/用户家目录)、API Key、用户名等敏感信息; 一律使用相对路径与环境变量引用。"
-  },
-  {
-    "rule_id": "ZC-4 派单三步铁律 (ZCode 版)",
-    "behavior": "1. 查 .agents/session-memory-workflow/sessions.json 寻找专题 -> 2. 无则经 spawn_zcode_session Provider spawn 子命令无头拉起 (spawn --cwd <项目根> --prompt \"<引导词>\", 引导词以 [专题名称] 功能1 & 功能2 开头) 或以原生 Agent 子代理进程内派发 -> 3. 经 send --session <sess_id> --prompt <任务> 续接下发; CLI 未认证时引导 login-api-key, 严禁退化为控制电脑点击 UI。"
-  },
-  {
-    "rule_id": "ZC-5 init 缺失会话兜底",
-    "behavior": "init --create-missing 在 ZCode 宿主对缺失会话的记忆文档经 new_topic_session 双宿主流程无头拉起; 未认证时降级为输出指引并支持用户手动新建后登记 sessions.json。"
-  }
-]
-```
-
----
-
-## 七、关联文档
-
-* 跨厂商总索引: `references/sdk/README.md`
-* AGY 主力实现: `references/sdk/agy.md`
-* Codex / Claude 平行适配: `references/sdk/codex.md` / `references/sdk/claude.md`
-* 单主干治理: `AGENTS.md` (七、单主干统一维护与多厂商状态分区持久化架构)

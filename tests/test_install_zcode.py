@@ -49,9 +49,9 @@ def test_install_to_temp():
         assert os.path.basename(result["dest"]) == "session-memory-workflow"
         assert os.path.isdir(result["dest"])
 
-        for d in (".zcode-plugin", "hooks", "skills", "scripts", "templates", "references", "config"):
+        for d in (".zcode-plugin", "skills", "scripts", "templates", "references", "config"):
             assert os.path.exists(os.path.join(result["dest"], d)), f"dest/{d} must exist"
-        for f in ("plugin.json", "hooks.json", "SKILL.md", "README.md", "marketplace.json", "EXPORT-INFO.md"):
+        for f in ("plugin.json", "SKILL.md", "README.md", "marketplace.json", "EXPORT-INFO.md"):
             assert os.path.exists(os.path.join(result["dest"], f)), f"dest/{f} must exist"
 
         # 开发态内容严禁混入
@@ -66,20 +66,7 @@ def test_install_to_temp():
         )
         assert manifest["name"] == "session-memory-workflow"
 
-        # 副本自洽: hook 引用的脚本存在且可独立出上下文注入
-        hooks_dir = Path(result["dest"], "scripts", "hooks")
-        assert (hooks_dir / "inject_session_context_zcode.js").is_file()
-        assert (hooks_dir / "inject_session_context_zcode.py").is_file()
-
-        sys.path.insert(0, str(hooks_dir))
-        for mod_name in list(sys.modules):
-            if mod_name in ("inject_session_context", "inject_session_context_zcode"):
-                del sys.modules[mod_name]
-        inject_mod = importlib.import_module("inject_session_context_zcode")
-        out = inject_mod.process_payload(
-            {"session_id": "sess_itest", "cwd": result["dest"], "isTest": True, "skipDedupe": True}, env={}
-        )
-        assert "[Plugin: session-memory-workflow | 会话上下文感知]" in out["hookSpecificOutput"]["additionalContext"]
+        assert not (Path(result["dest"]) / "hooks").exists()
 
         # 幂等重装: 第二次执行仍成功且内容一致
         result2 = installer.install_plugin(dest_root=dest_base)

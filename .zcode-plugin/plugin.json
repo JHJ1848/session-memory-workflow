@@ -1,9 +1,11 @@
 {
   "name": "session-memory-workflow",
-  "version": "1.8.0",
-  "description": "Session Memory Workflow (SMW) plugin adapted for ZCode: session-aware context injection, allowlist hard gate hooks, and multi-vendor session introspection providers.",
+  "version": "1.9.0",
+  "description": "Project memory, task handoff and on-demand session management.",
   "author": {
-    "name": "session-memory-workflow Team"
+    "name": "敬叫唤",
+    "email": "486312610@qq.com",
+    "url": "https://github.com/JHJ1848"
   },
   "license": "MIT",
   "skills": "skills"

@@ -1,26 +1,21 @@
 {
   "name": "session-memory-workflow",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Session Memory Workflow (SMW) Cross-Agent Plugin for Antigravity, Codex, ZCode, and Claude Code",
-  "author": "Antigravity Team",
+  "author": "敬叫唤",
   "capabilities": {
     "skills": [
       "skills/session-memory-workflow",
       "skills/session-control",
-      "skills/subagent",
-      "skills/init",
       "skills/session-init",
       "skills/new-session",
       "skills/rebuild-session",
-      "skills/project-memory",
       "skills/memory-get",
       "skills/memory-put",
-      "skills/memory-init",
-      "skills/session-gotcha-extractor"
+      "skills/memory-init"
     ],
     "rules": [
       "rules/task-loop-governance.md"
-    ],
-    "hooks": "hooks.json"
+    ]
   }
 }

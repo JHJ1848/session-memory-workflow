@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const stateStore = require('./task_loop_state');
-const { readTopLevelMeta, sharedWorktreeRoot } = require('./hooks/codex_session_health');
+const { readTopLevelMeta, sharedWorktreeRoot } = require('./codex_session_meta');
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 

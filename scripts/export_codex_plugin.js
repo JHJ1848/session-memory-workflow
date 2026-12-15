@@ -14,26 +14,28 @@ const SOURCE_DIRS = [
   'contracts',
   'rules',
   'skills/session-memory-workflow',
-  'skills/session-gotcha-extractor',
-  'skills/project-memory',
+  'skills/project-memory/scripts',
+  'skills/project-memory/config',
   'skills/memory-get',
   'skills/memory-put',
   'skills/memory-init',
   'skills/session-init',
-  'skills/init',
   'skills/new-session',
   'skills/rebuild-session',
   'skills/session-control',
 ];
 const SOURCE_FILES = [
+  'assets/jiaohuan.jpg',
   'scripts/state_directory.js',
   'scripts/project_panel.js',
   'references/gotchas.md',
   'references/dispatch-contract.md',
   'references/sdk/README.md',
   'references/sdk/codex.md',
+  'references/sdk/agy.md',
+  'references/sdk/claude.md',
+  'references/sdk/zcode.md',
   'references/sdk/session.md',
-  'references/sdk/hook.md',
   'references/sdk/question.md',
   'scripts/init_task_loop.js',
   'scripts/init_task_loop.py',
@@ -69,9 +71,7 @@ const SOURCE_FILES = [
   'scripts/providers/get_claude_project_sessions.py',
   'scripts/providers/get_zcode_project_sessions.js',
   'scripts/providers/get_zcode_project_sessions.py',
-  'scripts/hooks/codex_main_intake.js',
-  'scripts/hooks/codex_session_health.js',
-  'hooks/codex-session-health.json',
+  'scripts/codex_session_meta.js',
 ];
 const MANIFEST_SOURCE = '.codex-plugin/session-memory-workflow/plugin.json';
 const MARKETPLACE_SOURCE = '.codex-plugin/session-memory-workflow/marketplace.json';
@@ -165,8 +165,8 @@ function walkPackagedEntries(root) {
 
 function validateManifest(root) {
   const manifest = readJson(requireFile(root, MANIFEST_SOURCE));
-  if (manifest.name !== CANDIDATE_NAME || manifest.skills !== './skills/' || manifest.hooks !== './hooks/codex-session-health.json') {
-    throw new Error('候选 Codex 清单必须使用独立 ID，并声明 skills 与统一的 UserPromptSubmit Hook 入口。');
+  if (manifest.name !== CANDIDATE_NAME || manifest.skills !== './skills/' || 'hooks' in manifest || manifest.extensions?.['com.openai']?.hooks) {
+    throw new Error('候选 Codex 清单必须使用独立 ID，仅声明按需能力。');
   }
   const marketplace = readJson(requireFile(root, MARKETPLACE_SOURCE));
   if (!Array.isArray(marketplace.plugins) || marketplace.plugins.length !== 1 || marketplace.plugins[0].name !== CANDIDATE_NAME || marketplace.plugins[0].source !== './') {
@@ -316,7 +316,7 @@ function localReferencePath(target) {
 function validateSkillEntrypoints(root, inventory, sourceDirs = SOURCE_DIRS) {
   const packageInventory = inventory || buildPackageInventory(root, sourceDirs);
   const entries = [];
-  for (const skillPath of sourceDirs.filter((value) => value.startsWith('skills/'))) {
+  for (const skillPath of sourceDirs.filter((value) => /^skills\/[^/]+$/.test(value))) {
     const skillDirectory = requireDirectory(root, skillPath);
     const entryPath = requireFile(root, path.posix.join(skillPath, 'SKILL.md'));
     const frontmatter = readSkillFrontmatter(entryPath);
@@ -371,7 +371,7 @@ function validateSkillEntrypoints(root, inventory, sourceDirs = SOURCE_DIRS) {
 function validateCandidateStructure(root, manifestValidator) {
   validateRuntimeClosure(root);
   const metadata = manifestValidator(root);
-  validateHookReachability(root);
+  assertManualOnly(root);
   return { ...metadata, skill_summary: validateSkillEntrypoints(root) };
 }
 
@@ -398,34 +398,9 @@ function copyFileAs(sourceRoot, sourceRelativePath, targetRoot, targetRelativePa
   fs.copyFileSync(path.join(sourceRoot, sourceRelativePath), target);
 }
 
-function validateHookReachability(outputRoot) {
-  const hookFile = path.join(outputRoot, 'hooks', 'codex-session-health.json');
-  const hookDocument = readJson(hookFile);
-  if (JSON.stringify(Object.keys(hookDocument.hooks || {})) !== '["UserPromptSubmit"]') {
-    throw new Error('Codex 候选只能注册 UserPromptSubmit 提醒');
-  }
-  const commands = [];
-  for (const hookGroup of Object.values(hookDocument.hooks || {})) {
-    for (const event of hookGroup) {
-      for (const hook of event.hooks || []) {
-        if (typeof hook.command === 'string') commands.push(hook.command);
-      }
-    }
-  }
-  // One process owns both advisories; the health module is its local dependency.
-  if (commands.length !== 1 ||
-      commands[0] !== 'node "${PLUGIN_ROOT}/scripts/hooks/codex_main_intake.js"') {
-    throw new Error('Codex Hook 必须仅注册统一的 codex_main_intake.js 入口');
-  }
-  const entry = fs.readFileSync(path.join(outputRoot, 'scripts', 'hooks', 'codex_main_intake.js'), 'utf8');
-  if (!entry.includes("require('./codex_session_health.js')")) {
-    throw new Error('Codex Hook 入口缺少会话健康模块依赖');
-  }
-  for (const relativePath of [
-    'scripts/hooks/codex_main_intake.js',
-    'scripts/hooks/codex_session_health.js',
-  ]) {
-    requireFile(outputRoot, relativePath);
+function assertManualOnly(root) {
+  for (const item of ['hooks.json', 'hooks', 'scripts/hooks', 'templates/prompt_templates.json']) {
+    if (fs.existsSync(path.join(root, item))) throw Error('Unexpected lifecycle component: ' + item);
   }
 }
 
@@ -472,7 +447,7 @@ function assertPortableOutput(outputRoot) {
 
 function validateExportedManifest(outputRoot) {
   const manifest = readJson(requireFile(outputRoot, '.codex-plugin/plugin.json'));
-  if (manifest.name !== CANDIDATE_NAME || manifest.skills !== './skills/' || manifest.hooks !== './hooks/codex-session-health.json') {
+  if (manifest.name !== CANDIDATE_NAME || manifest.skills !== './skills/' || 'hooks' in manifest || manifest.extensions?.['com.openai']?.hooks) {
     throw new Error('导出的 Codex 清单未保持 session-memory-workflow 候选身份。');
   }
   const marketplaces = ['marketplace.json', '.claude-plugin/marketplace.json'];
@@ -529,17 +504,15 @@ function exportCandidate(sourceRoot, outputRoot) {
     const staged = validateCandidateStructure(staging, validateExportedManifest);
     sanitizeSourceRootReferences(staging, sourceRoot);
     assertPortableOutput(staging);
-    fs.cpSync(staging, target, { recursive: true, errorOnExist: true, force: false });
+    // The unfiltered Windows Node 24.11 copy path can corrupt non-ASCII destinations.
+    fs.cpSync(staging, target, { recursive: true, errorOnExist: true, force: false, filter: () => true });
+    validateExportedManifest(target);
     return {
       status: 'exported',
       plugin: CANDIDATE_NAME,
       output: target,
       manifest: '.codex-plugin/plugin.json',
       marketplaces: ['marketplace.json', '.claude-plugin/marketplace.json'],
-      hooks: [
-        'scripts/hooks/codex_main_intake.js',
-        'scripts/hooks/codex_session_health.js',
-      ],
       skill_summary: staged.skill_summary,
     };
   } catch (error) {
@@ -586,7 +559,7 @@ module.exports = {
   parseArgs,
   sanitizeSourceRootReferences,
   validateExportedManifest,
-  validateHookReachability,
+  assertManualOnly,
   validateRuntimeClosure,
   validateSkillEntrypoints,
   validateSource,

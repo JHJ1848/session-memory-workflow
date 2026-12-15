@@ -125,7 +125,7 @@ DEFAULT_ERROR_CODES = {
     "TL_SESSION_NOT_FOUND": "目标专题物理会话不存在",
     "TL_SESSION_CREATION_FAILED": "物理会话拉起执行失败",
     "TL_SESSION_PENDING_HOST": "会话依赖外部宿主手工拉起 (Pending Creation)",
-    "TL_SECURITY_ALLOWLIST_VIOLATION": "PreToolUse 物理白名单拦截拒绝",
+    "TL_SECURITY_ALLOWLIST_VIOLATION": "任务范围不匹配",
     "TL_PROVIDER_CLI_MISSING": "宿主 Provider CLI 二进制缺失",
     "TL_DISPATCH_TIMEOUT": "派单监控超时未激活",
     "TL_VENDOR_AMBIGUOUS": "宿主厂商环境变量或上下文存在冲突歧义无法自动裁决",

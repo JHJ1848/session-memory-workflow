@@ -11,7 +11,7 @@
 
 同文件多场景按命中场景分别展示有效性、决定、依据和复核条件。优先显示现行结论，最多三个场景，`omitted_scenes` 表示未展开的命中数。已到复核日（UTC）标为 `needs-review`，不自动判为失效。已替代时沿替代链接核实新约定。检索不会回写原文。索引摘要只用于导航，不能证明业务验收。
 
-CLI 默认给出路径、命中依据、有效性与受信任边界包裹的摘要。用 `--alias` 补充同义词，未命中检查 `unresolved_terms`。用 `--target` 读主记忆和指定正文，`--full` 保留完整程序接口；Node API 保持原格式。独立子项目从工作区入口定位，再在各自根内核对反向链接。不同根间不自动跟随外链或写入。
+CLI 默认给出查询级 `outcome`（`matched` / `partial` / `history_only` / `legacy_unmanaged` / `needs_review` / `navigation_only` / `no_match` / `direct_read`）、`evidence_basis`（框架、意图、命中/未覆盖词）、`next_step` 下一步建议，以及最多 3 份文档的 `role`、`evidence_status`、命中依据、有效性与受信任边界包裹的局部摘要（可用 `--limit` 或 `--full` 扩展）。`matched` 仅表示找到文本线索，不等同于业务已验收；关键条件未覆盖时返回 `partial` 并列出 `unresolved_terms`；当前专题优先于历史变更；未命中时不返回整篇文档，旧框架与历史/已替代记录显式标识，无证据不得声称现行。用 `--alias` 补充同义词，未命中检查 `unresolved_terms`。用 `--target` 读主记忆和指定正文，`--full` 保留完整程序接口；Node API 保持原格式。独立子项目从工作区入口定位，再在各自根内核对反向链接。不同根间不自动跟随外链或写入。
 
 ### 三层层级检索规范
 
@@ -24,7 +24,7 @@ CLI 默认给出路径、命中依据、有效性与受信任边界包裹的摘�
 策略文件为 `<project>/.agents/project-memory/memory-policy.json`，JSON 字段 `memory_get_mode` 默认 `auto`：
 
 - `only_once`：新会话、独立任务或独立子会话先读一次；检索回执仅是当前上下文提示。
-- `auto`：缺失信息、历史意图或不确定约束时自动最小检索。
+- `auto`：仅在当前 Skill 已启用且缺失信息、历史意图或不确定约束时按需执行最小检索，不在后台自动运行。
 - `manually`：仅用户显式查询；普通查询加 `--manual`。
 - `do_not_get`：不执行读取；仍说明跳过原因。
 

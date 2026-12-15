@@ -6,13 +6,13 @@ const os = require('os');
 
 const COPY_DIRS = [
   'skills', 'rules', 'scripts', 'templates', 'references',
-  'config', 'contracts', 'hooks', 'assets', '.claude-plugin'
+  'config', 'contracts', 'assets', '.claude-plugin'
 ];
-const COPY_FILES = ['plugin.json', 'hooks.json', 'marketplace.json', 'SKILL.md', 'README.md', 'LICENSE'];
+const COPY_FILES = ['plugin.json', 'marketplace.json', 'SKILL.md', 'README.md', 'LICENSE'];
 const REQUIRED_SKILLS = [
-  'session-memory-workflow', 'session-control', 'subagent', 'init', 'session-init',
+  'session-memory-workflow', 'session-control', 'subagent', 'session-init',
   'new-session', 'rebuild-session',
-  'project-memory', 'memory-get', 'memory-put', 'memory-init', 'session-gotcha-extractor'
+  'memory-get', 'memory-put', 'memory-init'
 ];
 
 const JUNK_ENTRY_NAMES = new Set(['__pycache__', '.idea', '.DS_Store', 'tests']);
@@ -52,7 +52,7 @@ function assertNoOverlap(sourceRoot, destRoot) {
   }
 }
 
-function validateInstalledPlugin(dest, expectedName = 'session-memory-workflow') {
+function validateInstalledPlugin(dest, expectedName = 'session-memory-workflow', source = false) {
   const issues = [];
   
   // 1. 验证 manifest
@@ -68,22 +68,19 @@ function validateInstalledPlugin(dest, expectedName = 'session-memory-workflow')
     }
   }
 
-  // 2. 验证 hooks.json
-  const hooksPath = path.join(dest, 'hooks.json');
-  if (!fs.existsSync(hooksPath)) {
-    issues.push('缺失 hooks.json');
-  } else {
-    try {
-      const hooks = readJson(hooksPath);
-      if (!hooks['session-context-injector']) issues.push('hooks.json 缺失 session-context-injector');
-      if (!hooks['allowlist-safety-gate']) issues.push('hooks.json 缺失 allowlist-safety-gate');
-    } catch (e) {
-      issues.push(`hooks.json 语法损坏: ${e.message}`);
-    }
+  for (const file of ['hooks', 'hooks.json', 'scripts/hooks', 'templates/prompt_templates.json']) {
+    if (fs.existsSync(path.join(dest, file))) issues.push('禁止自动执行组件 ' + file);
   }
 
-  // 3. 验证全部 12 个 Skills
+  // 3. 验证 AGY 专属及通用入口
   for (const skill of REQUIRED_SKILLS) {
+    if (source && skill === 'subagent') {
+      for (const file of ['entry.md', 'workflow.svg']) {
+        if (!fs.existsSync(path.join(dest, 'templates', 'agy-subagent', file)))
+          issues.push('缺失 AGY 子代理模板 ' + file);
+      }
+      continue;
+    }
     const skillMd = path.join(dest, 'skills', skill, 'SKILL.md');
     if (!fs.existsSync(skillMd)) {
       issues.push(`缺失 skills/${skill}/SKILL.md`);
@@ -149,6 +146,15 @@ function snapshot(root, stage) {
       filter: file => !JUNK_ENTRY_NAMES.has(path.basename(file)) && !file.endsWith('.pyc')
     });
   }
+  const template = path.join(root, 'templates', 'agy-subagent');
+  const skill = path.join(stage, 'skills', 'subagent');
+  fs.mkdirSync(path.join(skill, 'assets'), {recursive:true});
+  fs.copyFileSync(path.join(template, 'entry.md'), path.join(skill, 'SKILL.md'));
+  fs.copyFileSync(path.join(template, 'workflow.svg'), path.join(skill, 'assets', 'workflow.svg'));
+  const manifestPath = path.join(stage, 'plugin.json');
+  const manifest = readJson(manifestPath);
+  manifest.capabilities.skills = [...new Set([...manifest.capabilities.skills, 'skills/subagent'])];
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   const validation = validateInstalledPlugin(stage, NAME);
   if (!validation.valid) throw Error(validation.issues.join(', '));
   const hash = digest(stage);
@@ -180,7 +186,7 @@ function installAgyPlugin(options = {}) {
   const journal = path.join(vault, 'pending.json');
   const legacy = options.destRoot ? [] : detectLegacyDeadlocks();
   const result = {dest, version: manifest.version, legacy, pending: fs.existsSync(journal)};
-  const validation = validateInstalledPlugin(root, NAME);
+  const validation = validateInstalledPlugin(root, NAME, true);
   if (!validation.valid) throw Error(validation.issues.join(', '));
   if (options.check) return result;
   fs.mkdirSync(vault, {recursive:true});
