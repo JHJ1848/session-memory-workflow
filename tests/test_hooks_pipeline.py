@@ -81,8 +81,7 @@ class TestHooksPipeline(unittest.TestCase):
         stdout, _ = proc.communicate(input=mock_input)
         res = json.loads(stdout)
         self.assertIn("injectSteps", res)
-        self.assertTrue(len(res["injectSteps"]) > 0)
-        self.assertIn("83bae782", res["injectSteps"][0]["ephemeralMessage"])
+        self.assertEqual(res["injectSteps"], [])
 
         # Codex is explicitly unsupported, even when its thread ID looks like an AGY UUID.
         codex_proc = subprocess.Popen(
@@ -115,7 +114,7 @@ class TestHooksPipeline(unittest.TestCase):
         stdout2, _ = proc2.communicate(input=mock_input)
         res2 = json.loads(stdout2)
         self.assertIn("injectSteps", res2)
-        self.assertTrue(len(res2["injectSteps"]) > 0)
+        self.assertEqual(res2["injectSteps"], [])
 
     def test_inject_deduplication(self):
         import time
@@ -126,7 +125,7 @@ class TestHooksPipeline(unittest.TestCase):
         })
         proc1 = subprocess.Popen(
             [sys.executable, self.inject_script],
-            stdin=subprocess.PIPE,
+            env=dict(os.environ, TASK_LOOP_ALLOWLIST="src/"), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -138,7 +137,7 @@ class TestHooksPipeline(unittest.TestCase):
 
         proc2 = subprocess.Popen(
             [sys.executable, self.inject_script],
-            stdin=subprocess.PIPE,
+            env=dict(os.environ, TASK_LOOP_ALLOWLIST="src/"), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -165,17 +164,7 @@ class TestHooksPipeline(unittest.TestCase):
         )
         stdout, _ = proc.communicate(input=mock_main)
         res = json.loads(stdout)
-        msg_main = res["injectSteps"][0]["ephemeralMessage"]
-        self.assertTrue(len(res.get("injectSteps", [])) > 0)
-        self.assertIn("身份: 主会话 (Main Thread)", msg_main)
-        self.assertIn("session-memory-workflow", msg_main)
-        self.assertIn("/run-workflow", msg_main)
-        self.assertIn("/swarm", msg_main)
-        self.assertNotIn("Turn #", msg_main)
-        self.assertNotIn("专题集群态势:", msg_main)
-        self.assertNotIn("专题协作收尾与回传建议", msg_main)
-        self.assertNotIn("严禁主会话自身直接编辑模块业务代码", msg_main)
-        self.assertLessEqual(len(msg_main), 350)
+        self.assertEqual(res["injectSteps"], [])
 
         # 2. Test ZCode hook ignores AGY UUID sessions
         # 本用例验证「宿主厂商未声明」分支，故必须显式剥离宿主环境变量：在 Claude Code 等宿主内运行时
@@ -252,13 +241,7 @@ class TestHooksPipeline(unittest.TestCase):
         )
         stdout3, _ = proc3.communicate(input=mock_topic)
         res3 = json.loads(stdout3)
-        msg_topic = res3["injectSteps"][0]["ephemeralMessage"]
-        self.assertTrue(len(res3.get("injectSteps", [])) > 0)
-        self.assertIn("身份: 专题会话 (Topic Session)", msg_topic)
-        self.assertIn("无阻塞派单时可直接协助本领域", msg_topic)
-        self.assertIn("send_message(recipient=", msg_topic)
-        self.assertNotIn("Turn #", msg_topic)
-        self.assertLessEqual(len(msg_topic), 350)
+        self.assertEqual(res3["injectSteps"], [])
 
     def test_enforce_allowlist_allowed(self):
         os.environ["TASK_LOOP_ALLOWLIST"] = "SKILL.md"
@@ -416,7 +399,7 @@ class TestHooksPipeline(unittest.TestCase):
         res = json.loads(stdout)
         self.assertEqual(res.get("decision"), "deny")
         self.assertIn("ALLOWLIST_EXPANSION_REQUEST", res.get("reason", ""))
-        self.assertIn("send_message", res.get("reason", ""))
+        self.assertNotIn("send_message", res.get("reason", ""))
 
     def test_enforce_allowlist_impact_boundary(self):
         # 门禁只治理「已接入 task-loop 或已显式派发白名单的工作区」内的业务文件，且不伸进
@@ -537,7 +520,7 @@ class TestHooksPipeline(unittest.TestCase):
             "isTest": True,
         }))
         inj_res = json.loads(inj_out)
-        self.assertEqual(len(inj_res.get("injectSteps", [])), 1)
+        self.assertEqual(inj_res["injectSteps"], [])
 
         default_gate_proc = subprocess.Popen(
             [sys.executable, self.allowlist_script, "--vendor", "antigravity"],

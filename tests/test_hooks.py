@@ -99,21 +99,7 @@ class TestAntigravityHooks(unittest.TestCase):
         }
         res = process_inject_payload(payload)
         self.assertIn("injectSteps", res)
-        self.assertEqual(len(res["injectSteps"]), 1)
-        msg = res["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("身份: 主会话 (Main Thread) | 专题: [主会话] 任务编排 & 治理中枢", msg)
-        self.assertIn("关联记忆: docs/MEMORY.md", msg)
-        self.assertIn("session-memory-workflow", msg)
-        self.assertIn("/run-workflow", msg)
-        self.assertIn("/swarm", msg)
-        self.assertNotIn("Turn #", msg)
-        self.assertNotIn("专题集群态势:", msg)
-        self.assertNotIn("严禁主会话自身直接编辑模块业务代码", msg)
-        self.assertLessEqual(len(msg), 350)
-
-        payload_t15 = dict(payload, invocationNum=15)
-        res_t15 = process_inject_payload(payload_t15)
-        self.assertEqual(res_t15["injectSteps"][0]["ephemeralMessage"], msg)
+        self.assertEqual(res["injectSteps"], [])
 
     def test_pre_invocation_topic_session(self):
         payload = {
@@ -126,14 +112,8 @@ class TestAntigravityHooks(unittest.TestCase):
         res = process_inject_payload(payload)
         self.assertEqual(len(res["injectSteps"]), 1)
         msg = res["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("会话 ID: hook-topic-uuid-5678", msg)
-        self.assertIn("身份: 专题会话 (Topic Session) | 模块: hook | 专题: [钩子专题] Hooks体系 & 状态拦截", msg)
-        self.assertIn("关联记忆: docs/memory/hook.md", msg)
-        self.assertIn("活跃任务 [TASK-HOOK-01]:", msg)
-        self.assertIn("Allowlist:", msg)
-        self.assertIn("send_message(recipient=", msg)
-        self.assertNotIn("Turn #", msg)
-        self.assertLessEqual(len(msg), 420)
+        self.assertIn("白名单", msg)
+        self.assertLess(len(msg), 55)
 
         idle_res = process_inject_payload({
             "vendor": "antigravity",
@@ -142,12 +122,7 @@ class TestAntigravityHooks(unittest.TestCase):
             "invocationNum": 1,
             "isTest": True
         })
-        self.assertEqual(len(idle_res["injectSteps"]), 1)
-        idle_msg = idle_res["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("身份: 专题会话 (Topic Session)", idle_msg)
-        self.assertIn("无阻塞派单时可直接协助本领域", idle_msg)
-        self.assertIn("send_message(recipient=", idle_msg)
-        self.assertNotIn("严禁擅自修改业务代码", idle_msg)
+        self.assertEqual(idle_res["injectSteps"], [])
 
     def test_pre_invocation_unknown_session(self):
         payload = {
@@ -162,18 +137,7 @@ class TestAntigravityHooks(unittest.TestCase):
         self.assertEqual(details.get("title"), "未注册会话 (Unregistered Session)")
 
         res = process_inject_payload(payload)
-        self.assertEqual(len(res["injectSteps"]), 1)
-        msg = res["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("unknown-uuid-9999", msg)
-        self.assertIn("身份: 未注册会话 (Unregistered)", msg)
-        self.assertIn("main-thread-uuid-1234", msg)
-        self.assertIn("/swarm", msg)
-        self.assertIn("/run-workflow", msg)
-        self.assertIn("/session-init", msg)
-        self.assertIn("session-memory-workflow", msg)
-        self.assertNotIn("Turn #", msg)
-        self.assertNotIn("严禁执行 /init", msg)
-        self.assertNotIn("[Plugin: task-loop | 专题会话约束规则]", msg)
+        self.assertEqual(res["injectSteps"], [])
 
         empty_ws = tempfile.mkdtemp(prefix="test_hooks_empty_")
         try:
@@ -217,6 +181,14 @@ class TestAntigravityHooks(unittest.TestCase):
         }
         res = process_allowlist_payload(payload)
         self.assertEqual(res["decision"], "allow")
+
+        todo = os.path.join(self.agent_dir, "todo.json")
+        with open(todo, encoding="utf-8") as f:
+            data = json.load(f)
+        data["items"][0]["task_type"] = "EXPLORE"
+        with open(todo, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertEqual(process_allowlist_payload(payload)["decision"], "deny")
 
     def test_pre_tool_use_write_dir_allowed(self):
         payload = {
@@ -450,7 +422,7 @@ class TestAntigravityHooks(unittest.TestCase):
         }, env={}, argv=["inject_session_context.py"])
         self.assertIn("injectSteps", inj_res)
         self.assertEqual(len(inj_res["injectSteps"]), 1)
-        self.assertIn(real_topic_uuid, inj_res["injectSteps"][0]["ephemeralMessage"])
+        self.assertNotIn(real_topic_uuid, inj_res["injectSteps"][0]["ephemeralMessage"])
 
         unreg_res = process_inject_payload({
             "conversationId": real_unreg_uuid,
@@ -460,8 +432,7 @@ class TestAntigravityHooks(unittest.TestCase):
             "invocationNum": 1,
             "isTest": True,
         }, env={}, argv=["inject_session_context.py", "--vendor", "antigravity"])
-        self.assertEqual(len(unreg_res["injectSteps"]), 1)
-        self.assertIn("未注册会话", unreg_res["injectSteps"][0]["ephemeralMessage"])
+        self.assertEqual(unreg_res["injectSteps"], [])
 
         write_deny = process_allowlist_payload({
             "conversationId": real_topic_uuid,

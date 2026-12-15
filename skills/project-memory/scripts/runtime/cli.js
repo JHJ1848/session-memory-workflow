@@ -107,4 +107,4 @@ function run(argv) {
   return result;
 }
 
-module.exports = { run };
+module.exports = { run, parseArgs };

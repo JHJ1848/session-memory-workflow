@@ -6,7 +6,7 @@
 
 按任务规模、并发度与领域持续性选择最合适的推进方式，不强制全部走跨会话派单：
 
-- **简单直改 / 单域排查**：涉及单模块微调、局部缺陷修复或文档/规则维护时，直接处理或加载 [explore](../explore/SKILL.md) / [bugfix-dev](../bugfix-dev/SKILL.md)（短对话用 [discuss](../discuss/SKILL.md)）就地闭环。
+1. 旧 explore 只读取证，discuss 仅讨论。旧 dev、bugfix、bugfix-dev 按授权范围执行，先核实历史意图，按正常入口验收。
 - **并行扇出 / 阶段流水线（AGY 原生推荐）**：面向多文件、多检查角度或分阶段聚合的批处理任务，使用 `/run-workflow`（`run_workflow`）。
 - **多角色团队协作 / 共享看板（AGY 原生推荐）**：面向需要共享看板、多角色并行或独立沙箱隔离的任务，使用 `/swarm` 或 `invoke_subagent`。
 - **长期领域沉淀 / 跨轮次 KV Cache**：面向需要长期积累领域上下文、跨会话协同或跨宿主（Antigravity / Codex / Claude Code / ZCode）持久化追踪的专题，复用或新建长期专题物理会话（[session-init](../session-init/SKILL.md) / [new-session](../new-session/SKILL.md) / [rebuild-session](../rebuild-session/SKILL.md)），专题命名统一采用 `[序号]-[xxx]`（示例：`[01]-[xxx]`）。
@@ -15,7 +15,7 @@
 
 选择跨专题协作或用户明确要求独立开任务/派单时，先按目标项目的 `AGENTS.md` 与当前宿主分区核对主会话身份和权限（缺少主会话登记时先走 [session-init](../session-init/SKILL.md)）。以一个独立任务为单位保留任务 ID、标题、用户原始需求、职责范围、验收条件和验证方式。将只读取证标为 `EXPLORE`，把已授权的代码或配置修改标为 `WORK`，后者需要项目相对路径白名单（Allowlist）。
 
-发送前按插件的 [派单契约](../../../references/dispatch-contract.md) 组织前序任务边界、业务背景、影响分析、实施范围和验收。每条 `WORK` 说明先加载当前宿主实际注册的 `bugfix-dev`。简单事项交一个专题，中等任务由一个专题交付，复杂任务只拆为边界独立、写入范围互斥的子任务。收件人无法加载 `bugfix-dev` 时先回报，再处理写入。
+WORK 明确目标、写入白名单和验收条件，交付列出改动、证据与未验证项。
 
 `$pluginRoot` 指向包含 `scripts/` 与 `references/` 的插件或源码根目录。独立安装的 Skill 应从宿主确认实际插件位置。`$projectRoot` 指向目标项目根，两个路径分别传入。下面以 `$moduleKey` 为已确认的专题键，`$vendor` 为当前宿主的厂商键，示例变量应先赋值再运行。
 

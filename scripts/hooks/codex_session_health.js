@@ -204,7 +204,7 @@ function sessionHealth(context, env = process.env, now = Date.now()) {
   const sizeMiB = (stat.size / MIB).toFixed(1);
   const urgency = tier === 2 ? '已明显增长' : '已接近长期使用阈值';
   const ageText = Number.isFinite(createdAt) ? `创建至今约 ${ageDays} 天` : '创建时间未知';
-  return `[session-memory-workflow · Codex] ${project.moduleKey} 会话${urgency}（JSONL ${sizeMiB} MiB，${ageText}）。完成当前工作后，先整理项目记忆、变更记录、未完成任务与工作区改动，再在同一项目新建全新会话；如有专题绑定，用正式 threadId 更新并核验，随后归档旧会话。删除旧会话仅在你明确决定后操作。`;
+  return `[session-memory-workflow · Codex] ${project.moduleKey} 会话${urgency}（JSONL ${sizeMiB} MiB，${ageText}）。建议收尾后交接，确认后再归档。`;
 }
 
 // Compatibility API for callers that only need the health reminder.

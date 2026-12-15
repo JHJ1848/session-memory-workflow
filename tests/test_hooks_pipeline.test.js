@@ -77,8 +77,7 @@ function runHooksPipelineTests() {
 
     const injectResult = JSON.parse(injectOutput);
     assert.ok(Array.isArray(injectResult.injectSteps), 'injectSteps must be array');
-    assert.ok(injectResult.injectSteps.length > 0, 'injectSteps should contain injected step for known session');
-    assert.ok(injectResult.injectSteps[0].ephemeralMessage.includes('83bae782'), 'ephemeralMessage should include session ID');
+    assert.deepStrictEqual(injectResult.injectSteps, []);
 
     // Codex is explicitly unsupported, even when its thread ID looks like an AGY UUID.
     const codexInjectResult = JSON.parse(execSync(`node "${injectScript}"`, {
@@ -100,7 +99,7 @@ function runHooksPipelineTests() {
       encoding: 'utf8'
     });
     const injectResult2 = JSON.parse(injectOutput2);
-    assert.ok(injectResult2.injectSteps && injectResult2.injectSteps.length > 0, 'Consecutive invocation in test mode should return injectSteps');
+    assert.deepStrictEqual(injectResult2.injectSteps, []);
 
     // 1.2 Test deduplication within 2000ms window (non-test mode)
     const dedupId = "dedupe-test-" + Date.now();
@@ -110,14 +109,14 @@ function runHooksPipelineTests() {
       workspacePaths: [sandboxDir]
     });
     const dedupeOutput1 = execSync(`node "${injectScript}"`, {
-      input: mockDedupePayload,
+      env: {...process.env, TASK_LOOP_ALLOWLIST: 'src/'}, input: mockDedupePayload,
       encoding: 'utf8'
     });
     const dedupeResult1 = JSON.parse(dedupeOutput1);
     assert.ok(dedupeResult1.injectSteps && dedupeResult1.injectSteps.length > 0, 'First call should inject');
 
     const dedupeOutput2 = execSync(`node "${injectScript}"`, {
-      input: mockDedupePayload,
+      env: {...process.env, TASK_LOOP_ALLOWLIST: 'src/'}, input: mockDedupePayload,
       encoding: 'utf8'
     });
     const dedupeResult2 = JSON.parse(dedupeOutput2);
@@ -135,29 +134,7 @@ function runHooksPipelineTests() {
       encoding: 'utf8'
     });
     const mainResult = JSON.parse(mainOutput);
-    const mainMsg = mainResult.injectSteps[0].ephemeralMessage;
-    assert.ok(mainResult.injectSteps && mainResult.injectSteps.length > 0, 'Main session should inject');
-    assert.ok(mainMsg.includes('身份: 主会话 (Main Thread)'), 'Main session should be recognized as main');
-    assert.ok(mainMsg.includes('docs/memory/hook.md') || mainMsg.includes('主会话'), 'Main session should carry static identity');
-    assert.ok(
-      mainMsg.includes('session-memory-workflow') &&
-      mainMsg.includes('/run-workflow') &&
-      mainMsg.includes('/swarm'),
-      'Main session rules must recommend multi-orchestration routes'
-    );
-    assert.strictEqual(mainMsg.includes('Turn #'), false, 'KV Cache protection: must not inject Turn #N');
-    assert.strictEqual(mainMsg.includes('专题集群态势:'), false, 'KV Cache protection: must not inject dynamic fleet overview');
-    assert.strictEqual(
-      mainMsg.includes('专题协作收尾与回传建议'),
-      false,
-      'Main session must NEVER inject topic wrapup advice (prevent self-send infinite loop)'
-    );
-    assert.strictEqual(
-      mainMsg.includes('严禁主会话自身直接编辑模块业务代码'),
-      false,
-      'Main session rules must no longer prohibit direct edits'
-    );
-    assert.ok(mainMsg.length <= 350, `Main hook injection must stay <= 350 chars, got ${mainMsg.length}`);
+    assert.deepStrictEqual(mainResult.injectSteps, []);
 
     // 1.4 Test ZCode adapter ignores AGY UUID sessions
     // 本用例验证「宿主厂商未声明」分支，故必须显式剥离宿主环境变量：在 Claude Code 等宿主内运行时
@@ -217,13 +194,7 @@ function runHooksPipelineTests() {
       encoding: 'utf8'
     });
     const topicResult = JSON.parse(topicOutput);
-    const topicMsg = topicResult.injectSteps[0].ephemeralMessage;
-    assert.ok(topicResult.injectSteps && topicResult.injectSteps.length > 0, 'Topic session should inject');
-    assert.ok(topicMsg.includes('身份: 专题会话 (Topic Session)'), 'Topic session must carry concise static role identity');
-    assert.ok(topicMsg.includes('无阻塞派单时可直接协助本领域'), 'Topic session should receive direct collaboration guidance');
-    assert.ok(topicMsg.includes('send_message(recipient='), 'Topic session should include send_message instruction');
-    assert.strictEqual(topicMsg.includes('Turn #'), false, 'KV Cache protection: topic hook must not inject Turn #N');
-    assert.ok(topicMsg.length <= 350, `Topic hook injection must stay <= 350 chars, got ${topicMsg.length}`);
+    assert.deepStrictEqual(topicResult.injectSteps, []);
 
     // 2. Test enforce_allowlist.js with allowed file
     const mockAllowedToolUse = JSON.stringify({
@@ -462,7 +433,7 @@ function runHooksPipelineTests() {
       encoding: 'utf8',
       env: Object.assign(scrubHostVendorEnv(process.env), { CLAUDECODE: '1' })
     }));
-    assert.ok(Array.isArray(agyPreInvOut.injectSteps) && agyPreInvOut.injectSteps.length === 1, 'hooks.json --vendor antigravity must emit AGY injectSteps even under inherited CLAUDECODE env');
+    assert.deepStrictEqual(agyPreInvOut.injectSteps, []);
     assert.ok(agyHooksCfg['allowlist-safety-gate'].PreToolUse[0].matcher.includes('write_file'));
     assert.ok(agyHooksCfg['allowlist-safety-gate'].PreToolUse[0].matcher.includes('edit_file'));
     const agyMainWriteDefault = JSON.parse(execSync(`node "${allowlistScript}" --vendor antigravity`, {

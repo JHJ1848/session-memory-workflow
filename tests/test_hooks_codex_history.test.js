@@ -35,7 +35,7 @@ function test(name, fn) {
   const meta = { type: 'session_meta', payload: { id: MAIN, session_id: MAIN, thread_source: 'user', timestamp: new Date(NOW).toISOString() } };
   const f = {
     root, transcript, registryFile, env, meta,
-    payload: { hook_event_name: 'UserPromptSubmit', session_id: MAIN, cwd: root, transcript_path: transcript },
+    payload: { hook_event_name: 'UserPromptSubmit', prompt: '[WORK] test', session_id: MAIN, cwd: root, transcript_path: transcript },
     append(record) { fs.appendFileSync(transcript, JSON.stringify(record) + '\n'); },
     raw(text) { fs.appendFileSync(transcript, text); },
     reset() { fs.writeFileSync(transcript, JSON.stringify(meta) + '\n'); },
@@ -90,7 +90,7 @@ for (const role of ['user', 'assistant', 'system', 'Developer', null]) {
 for (const contentType of ['output_text', 'text', '', null]) {
   test('wrong developer content type ' + contentType, f => { f.append(message(HINT, 'developer', contentType)); f.expectSend(); });
 }
-for (const text of ['prefix ' + HINT, HINT + ' suffix', HINT + ' ', HINT.slice(1), HINT.replace('WORK', 'work')]) {
+for (const text of ['prefix ' + HINT, HINT + ' suffix', HINT + ' ', HINT.slice(1), HINT.replace('验收', '验证')]) {
   test('approximate developer text cannot deduplicate ' + text.length, f => { f.append(message(text)); f.expectSend(); });
 }
 test('old instruction version cannot deduplicate current version', f => { f.append(message('[task-loop Main] previous instructions')); f.expectSend(); });

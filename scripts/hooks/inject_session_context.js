@@ -1,23 +1,29 @@
 #!/usr/bin/env node
 /**
  * [Hook Script] Inject Session Context (PreInvocation)
- * 
- * Google Antigravity PreInvocation Hook
- * 1. 从 stdin (或环境变量) 获取当前会话 ID (conversationId)
- * 2. 匹配 sessions.json 获取会话基础信息 (是否主会话 / 主题 / ID / 创建时间 / 更新时间 / 关联记忆等)
- * 3. 读取 templates/prompt_templates.json 标准化模板
- * 4. 仅注入属于本 Plugin 范围的会话感知与专属规则 (全部带 [Plugin: task-loop | 前缀)，零污染全局外部规范
- * 
+ *
+ * Google Antigravity PreInvocation Hook (默认静默优化)
+ * 1. 从 stdin (或环境变量) 获取当前会话 ID (conversationId) 并执行跨厂商身份隔离校验
+ * 2. AGY 协议下普通主会话/空闲专题/未注册会话默认静默 ({ injectSteps: [] })，保护 KV Cache
+ * 3. 仅在确有活动派单 (todo.json / dispatch/*.json / TASK_LOOP_ALLOWLIST) 时注入一次短差量，
+ *    不含身份 ID 与通用教程，保留收尾脱敏差异与禁自动写记忆提示
+ * 4. ZCode / Claude / Codex 宿主分支保持原有协议与行为不变
+ *
  * Input: stdin JSON ({ conversationId, workspacePaths, modelName, invocationNum, ... })
- * Output: stdout JSON ({ injectSteps: [{ ephemeralMessage: "..." }] })
+ * Output: stdout JSON ({ injectSteps: [] | [{ ephemeralMessage: "..." }] })
  */
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const hostVendor = require('./host_vendor.js');
 
 const UUID_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TERMINAL_TASK_STATUSES = new Set(['done', 'completed', 'cancelled', 'canceled', 'closed', 'archived']);
+const ACTIVE_DISPATCH_STATUSES = new Set(['in_progress', 'dispatched', 'working', 'revising', 'rejected', 'awaiting_approval']);
+const READ_ONLY_TASK_TYPES = new Set(['explore', 'read_only', 'readonly', 'read-only']);
+const AGY_DISPATCH_ONCE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const VENDOR_ALIASES = {
   agy: 'antigravity',
@@ -116,6 +122,285 @@ function findActiveTodo(wsRoot, conversationId) {
     } catch {}
   }
   return null;
+}
+
+function parseEnvAllowlist(env) {
+  const raw = env && Object.prototype.hasOwnProperty.call(env, 'TASK_LOOP_ALLOWLIST')
+    ? env.TASK_LOOP_ALLOWLIST
+    : null;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const cleaned = parsed
+        .filter(item => typeof item === 'string' && item.trim())
+        .map(item => item.trim());
+      return cleaned.length > 0 ? cleaned : null;
+    }
+  } catch {}
+  const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts : null;
+}
+
+function sanitizeAllowlist(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/**
+ * 只读检索当前会话的活动派单 (todo.json -> dispatch/*.json -> TASK_LOOP_ALLOWLIST)
+ * 与 PreToolUse 白名单来源对齐，无活动派单时返回 null 以保持 AGY 默认静默。
+ */
+function findActiveDispatch(wsRoot, conversationId, env) {
+  if (!conversationId) return null;
+
+  const closedTaskIds = new Set();
+  let matchedTodo = null;
+
+  if (wsRoot) {
+    const todoPath = [
+      path.join(wsRoot, '.agents', 'session-memory-workflow', 'todo.json'),
+      path.join(wsRoot, '.agents', 'task-loop', 'todo.json')
+    ].find(p => fs.existsSync(p));
+
+    if (todoPath) {
+      try {
+        const todoData = JSON.parse(fs.readFileSync(todoPath, 'utf8'));
+        if (Array.isArray(todoData.items)) {
+          for (const item of todoData.items) {
+            if (!item || typeof item !== 'object') continue;
+            const st = String(item.status !== undefined ? item.status : (item.state || '')).trim().toLowerCase();
+            if (item.id && TERMINAL_TASK_STATUSES.has(st)) {
+              closedTaskIds.add(String(item.id));
+            }
+          }
+          for (const item of todoData.items) {
+            if (!item || typeof item !== 'object') continue;
+            if (item.assignee_thread_id !== conversationId) continue;
+            const st = String(item.status !== undefined ? item.status : (item.state || '')).trim().toLowerCase();
+            if (ACTIVE_DISPATCH_STATUSES.has(st)) {
+              matchedTodo = item;
+              break;
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  let matchedPackets = [];
+  if (wsRoot) {
+    const dispatchDir = [
+      path.join(wsRoot, '.agents', 'session-memory-workflow', 'dispatch'),
+      path.join(wsRoot, '.agents', 'task-loop', 'dispatch')
+    ].find(p => {
+      try {
+        return fs.existsSync(p) && fs.statSync(p).isDirectory();
+      } catch {
+        return false;
+      }
+    });
+
+    if (dispatchDir) {
+      try {
+        const files = fs.readdirSync(dispatchDir).filter(f => f.endsWith('.json')).sort();
+        const packets = [];
+        for (const f of files) {
+          try {
+            const raw = fs.readFileSync(path.join(dispatchDir, f), 'utf8');
+            const pkt = JSON.parse(raw);
+            if (pkt && typeof pkt === 'object') {
+              packets.push({ file: f, pkt });
+            }
+          } catch {}
+        }
+        packets.sort((a, b) => {
+          const ca = String(a.pkt.created_at || '');
+          const cb = String(b.pkt.created_at || '');
+          if (cb !== ca) return cb < ca ? -1 : 1;
+          if (b.file !== a.file) return b.file < a.file ? -1 : 1;
+          return 0;
+        });
+        for (const { pkt } of packets) {
+          if (pkt.target_thread_id !== conversationId) continue;
+          const pktStatus = String(pkt.status !== undefined ? pkt.status : (pkt.state || '')).trim().toLowerCase();
+          if (TERMINAL_TASK_STATUSES.has(pktStatus)) continue;
+          if (pkt.task_id && closedTaskIds.has(String(pkt.task_id))) {
+            continue;
+          }
+          matchedPackets.push(pkt);
+        }
+      } catch {}
+    }
+  }
+
+  if (matchedTodo) {
+    const todoId = matchedTodo.id ? String(matchedTodo.id) : null;
+    const companionPkt = (todoId && matchedPackets.find(p => p.task_id && String(p.task_id) === todoId)) || (!todoId && matchedPackets[0]) || null;
+    const goal = (matchedTodo.agent_goal && typeof matchedTodo.agent_goal === 'object') ? matchedTodo.agent_goal : {};
+    const todoAllow = sanitizeAllowlist(
+      Array.isArray(matchedTodo.allowlist) && matchedTodo.allowlist.length > 0
+        ? matchedTodo.allowlist
+        : goal.allowlist
+    );
+    const pktAllow = companionPkt ? sanitizeAllowlist(companionPkt.allowlist) : [];
+    const st = String(matchedTodo.status !== undefined ? matchedTodo.status : (matchedTodo.state || 'in_progress')).trim().toLowerCase();
+    return {
+      id: todoId || (companionPkt && (companionPkt.task_id || companionPkt.run_id) ? String(companionPkt.task_id || companionPkt.run_id) : null),
+      run_id: (matchedTodo.run_id ? String(matchedTodo.run_id) : null) || (companionPkt && companionPkt.run_id ? String(companionPkt.run_id) : null),
+      title: String(matchedTodo.title || goal.objective || matchedTodo.objective || (companionPkt && (companionPkt.title || companionPkt.objective)) || '').trim(),
+      status: st || 'in_progress',
+      allowlist: todoAllow.length > 0 ? todoAllow : pktAllow,
+      task_type: matchedTodo.task_type || goal.change_intent || (companionPkt && (companionPkt.task_type || (companionPkt.authorization && companionPkt.authorization.change_intent))) || null,
+      created_at: matchedTodo.created_at || (companionPkt && companionPkt.created_at) || null,
+      updated_at: matchedTodo.updated_at || (companionPkt && companionPkt.updated_at) || null,
+      source: 'todo'
+    };
+  }
+
+  if (matchedPackets.length > 0) {
+    const pkt = matchedPackets[0];
+    const pktStatus = String(pkt.status !== undefined ? pkt.status : (pkt.state || '')).trim().toLowerCase();
+    return {
+      id: pkt.task_id ? String(pkt.task_id) : (pkt.run_id ? String(pkt.run_id) : null),
+      run_id: pkt.run_id ? String(pkt.run_id) : null,
+      title: String(pkt.title || pkt.objective || '').trim(),
+      status: pktStatus || 'dispatched',
+      allowlist: sanitizeAllowlist(pkt.allowlist),
+      task_type: pkt.task_type || (pkt.authorization && pkt.authorization.change_intent) || null,
+      created_at: pkt.created_at || null,
+      updated_at: pkt.updated_at || null,
+      source: 'dispatch'
+    };
+  }
+
+  const envAllowlist = parseEnvAllowlist(env);
+  if (envAllowlist && envAllowlist.length > 0) {
+    return {
+      id: 'env-allowlist',
+      run_id: null,
+      title: '',
+      status: 'dispatched',
+      allowlist: sanitizeAllowlist(envAllowlist),
+      task_type: null,
+      created_at: null,
+      updated_at: null,
+      source: 'env'
+    };
+  }
+
+  return null;
+}
+
+function normalizePathForFingerprint(p) {
+  if (!p) return '';
+  let resolved = normalizePath(path.resolve(p));
+  if (process.platform === 'win32' || /^[a-zA-Z]:\//.test(resolved)) {
+    resolved = resolved.toLowerCase();
+  }
+  while (resolved.length > 1 && resolved.endsWith('/') && !/^[a-zA-Z]:\/$/.test(resolved)) {
+    resolved = resolved.slice(0, -1);
+  }
+  return resolved;
+}
+
+function computeDispatchFingerprint(wsRoot, conversationId, activeDispatch) {
+  const sortedAllowlist = sanitizeAllowlist(activeDispatch && activeDispatch.allowlist).slice().sort();
+  const tuple = [
+    normalizePathForFingerprint(wsRoot),
+    String(conversationId || ''),
+    String((activeDispatch && activeDispatch.id) || ''),
+    String((activeDispatch && activeDispatch.run_id) || ''),
+    String((activeDispatch && activeDispatch.status) || ''),
+    String((activeDispatch && activeDispatch.title) || ''),
+    String((activeDispatch && activeDispatch.task_type) || ''),
+    String((activeDispatch && activeDispatch.created_at) || ''),
+    sortedAllowlist
+  ];
+  return crypto.createHash('sha256').update(JSON.stringify(tuple), 'utf8').digest('hex').slice(0, 32);
+}
+
+/**
+ * 同一活动派单指纹仅放行一次注入；状态文件仅落盘于临时目录（绝不写入工作区）。
+ * 若临时目录不可写则按 invocationNum 只读保守降级，避免重复刷屏。
+ */
+function claimAgyDispatchOnce(fingerprint, env, invocationNum) {
+  const customDir = env && typeof env.SMW_HOOK_STATE_DIR === 'string' && env.SMW_HOOK_STATE_DIR.trim()
+    ? env.SMW_HOOK_STATE_DIR.trim()
+    : null;
+  const stateDir = customDir || os.tmpdir();
+  const lockPath = path.join(stateDir, `.smw-agy-dispatch-once-${fingerprint}.lock`);
+  const now = Date.now();
+
+  try {
+    if (customDir && !fs.existsSync(customDir)) {
+      fs.mkdirSync(customDir, { recursive: true });
+    }
+    const fd = fs.openSync(lockPath, 'wx');
+    fs.writeSync(fd, String(now));
+    fs.closeSync(fd);
+    return true;
+  } catch (err) {
+    if (err && err.code === 'EEXIST') {
+      try {
+        let timestamp = NaN;
+        try {
+          const content = fs.readFileSync(lockPath, 'utf8').trim();
+          timestamp = parseInt(content, 10);
+        } catch (_) {}
+        if (!isNaN(timestamp)) {
+          const age = now - timestamp;
+          if (age >= 0 && age < AGY_DISPATCH_ONCE_TTL_MS) {
+            return false;
+          }
+        }
+        const stats = fs.statSync(lockPath);
+        if (stats && stats.mtimeMs > 0) {
+          const mtimeAge = now - stats.mtimeMs;
+          if (mtimeAge >= 0 && mtimeAge < AGY_DISPATCH_ONCE_TTL_MS) {
+            return false;
+          }
+        }
+        try { fs.unlinkSync(lockPath); } catch (_) {}
+        const fd2 = fs.openSync(lockPath, 'wx');
+        fs.writeSync(fd2, String(now));
+        fs.closeSync(fd2);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (
+      invocationNum === null ||
+      invocationNum === undefined ||
+      typeof invocationNum === 'boolean' ||
+      (typeof invocationNum === 'string' && !invocationNum.trim())
+    ) {
+      return false;
+    }
+    const num = Number(invocationNum);
+    return Number.isFinite(num) && (num === 0 || num === 1);
+  }
+}
+
+/**
+ * 构造 AGY 活动派单单次短差量：
+ * - 不含会话 ID / 主会话 ID 等身份 ID
+ * - 不含通用教程与编排长文案
+ * - 保留派单边界、收尾脱敏差异提示及不得自动写记忆约束
+ */
+function generateAgyDispatchDelta(dispatch) {
+  return READ_ONLY_TASK_TYPES.has(String(dispatch.task_type || '').trim().toLowerCase())
+    ? '只读取证，收尾仅报脱敏差异。' : '限白名单，回报验收证据。记忆有差异时脱敏提示，确认后归档。';
 }
 
 function matchInVendorData(conversationId, data) {
@@ -350,13 +635,13 @@ function getPluginTopicRules(details, templates, mainThreadId) {
     if (mainThreadId) {
       return renderRuleLines(
         pluginRules.unregistered_with_main,
-        `- 提示: 未绑定专题（主会话: ${mainThreadId}）；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。`,
+        `按需登记专题。`,
         targetMainId
       );
     }
     return renderRuleLines(
       pluginRules.unregistered_no_main,
-      `- 提示: 未绑定专题；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。`,
+      `按需登记专题。`,
       targetMainId
     );
   }
@@ -364,7 +649,7 @@ function getPluginTopicRules(details, templates, mainThreadId) {
   if (details.is_main) {
     return renderRuleLines(
       pluginRules.main_session,
-      `- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/session-memory-workflow/sessions.json 与技能 session-memory-workflow。`,
+      `按授权范围验收。`,
       targetMainId
     );
   }
@@ -378,7 +663,7 @@ function getPluginTopicRules(details, templates, mainThreadId) {
 
   return renderRuleLines(
     topicRuleList,
-    `- 指引: 无阻塞派单时可直接协助本领域；承接主会话派单时守 Allowlist 边界并按需 send_message(recipient="${targetMainId}") 回传。`,
+    `限派单范围，收尾回报证据和脱敏差异，确认后归档。`,
     targetMainId
   );
 }
@@ -690,22 +975,26 @@ function processPayload(payload, env, argv) {
     if (!targetVendor && conversationId && isRegisteredForVendor(sessionData, conversationId, 'antigravity')) {
       targetVendor = 'antigravity';
     }
+    // 跨厂商身份隔离：会话已注册在其他宿主分区且未在 antigravity 注册时，即使携带 --vendor antigravity 也静默跳过
+    // 若当前命中的是单厂商镜像 sessions.antigravity.json，补充只读核对统一 sessions.json 防止跨宿主漏判
+    const crossVendorData = (sessionData && sessionData.vendors && typeof sessionData.vendors === 'object')
+      ? sessionData
+      : (findSessionsRegistry(wsRoot, null) || sessionData);
     if (
       targetVendor === 'antigravity' &&
-      !declaredVendor &&
-      !payload.vendor &&
       conversationId &&
       (
-        isRegisteredForVendor(sessionData, conversationId, 'codex') ||
-        isRegisteredForVendor(sessionData, conversationId, 'zcode') ||
-        isRegisteredForVendor(sessionData, conversationId, 'claude')
+        isRegisteredForVendor(crossVendorData, conversationId, 'codex') ||
+        isRegisteredForVendor(crossVendorData, conversationId, 'zcode') ||
+        isRegisteredForVendor(crossVendorData, conversationId, 'claude')
       ) &&
-      !isRegisteredForVendor(sessionData, conversationId, 'antigravity')
+      !isRegisteredForVendor(sessionData, conversationId, 'antigravity') &&
+      !isRegisteredForVendor(crossVendorData, conversationId, 'antigravity')
     ) {
       targetVendor = null;
     }
 
-    if (!conversationId || !targetVendor) {
+    if (!conversationId || targetVendor !== 'antigravity') {
       return { injectSteps: [] };
     }
 
@@ -714,22 +1003,24 @@ function processPayload(payload, env, argv) {
       return { injectSteps: [] };
     }
 
-    // 避免工作区插件与全局用户插件同时触发 PreInvocation 产生重复注入 (只要非测试模式即执行 2000ms 独占排他去重)
-    const shouldDedupe = !payload.isTest && !payload.skipDedupe;
-
-    if (shouldDedupe && !checkAndAcquireDedupeLock(conversationId)) {
+    // AGY PreInvocation 默认静默：仅在当前会话确有活动派单时注入一次短差量，普通主/专题/未注册会话直接静默
+    const activeDispatch = findActiveDispatch(wsRoot, conversationId, env);
+    if (!activeDispatch) {
       return { injectSteps: [] };
     }
 
-    const templates = findPromptTemplates(wsRoot);
-    const activeTodo = findActiveTodo(wsRoot, conversationId);
+    const invocationNum = payload.invocationNum !== undefined
+      ? payload.invocationNum
+      : (payload.invocation_num !== undefined ? payload.invocation_num : null);
+    const shouldDedupe = !payload.isTest && !payload.skipDedupe;
+    if (shouldDedupe) {
+      const fingerprint = computeDispatchFingerprint(wsRoot, conversationId, activeDispatch);
+      if (!claimAgyDispatchOnce(fingerprint, env, invocationNum)) {
+        return { injectSteps: [] };
+      }
+    }
 
-    const dynamicContext = {
-      wsRoot,
-      invocationNum: payload.invocationNum !== undefined ? payload.invocationNum : (payload.invocation_num !== undefined ? payload.invocation_num : null)
-    };
-
-    const ephemeralText = generateInjectionMessage(conversationId, sessionData, activeTodo, templates, targetVendor, dynamicContext);
+    const ephemeralText = generateAgyDispatchDelta(activeDispatch);
 
     return {
       injectSteps: [
@@ -789,12 +1080,18 @@ if (require.main === module) {
 }
 
 module.exports = {
+  findActiveDispatch, READ_ONLY_TASK_TYPES,
   normalizePath,
   resolveWorkspaceRoot,
   resolveWorkspace,
   findSessionsRegistry,
   findPromptTemplates,
   findActiveTodo,
+  parseEnvAllowlist,
+  findActiveDispatch,
+  computeDispatchFingerprint,
+  claimAgyDispatchOnce,
+  generateAgyDispatchDelta,
   matchInVendorData,
   detectVendorFromSessionId,
   resolveTargetVendor,

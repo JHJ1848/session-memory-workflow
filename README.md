@@ -11,7 +11,7 @@
 - **Codex 宿主**提供会话操作。`create_thread` 创建会话，`send_message_to_thread` 向已有长期专题派单，`wait_threads` 获取结果。一个 `UserPromptSubmit` Hook 核对会话登记，按条件提供 Main 派单提示和长会话健康提醒。
 - **会话入口**由 `session-init` 注册主会话并对齐专题，旧 `init` 保留兼容入口。`new-session` 先查现有可续接绑定。Codex 以宿主返回的正式 `threadId` 落绑定，排队回执继续等待正式 ID。
 - **Codex 会话重建**使用 `rebuild-session`，根据旧转录与项目记忆交接，创建同名会话。验证新绑定后归档旧会话。初始化的主会话统一命名为 `[Main] <项目显示名>`。
-- **编排与独立任务**由 `session-memory-workflow`（整合原 `workflow`、`task-loop`、`create-task`）统一承载。按任务规模与持续性选择最合适的方式：简单直改与单域排查可直接处理或交由 `explore` / `bugfix-dev`（短讨论用 `discuss`）；并行扇出或阶段流水线推荐原生 `/run-workflow`；多角色协作或隔离沙箱推荐 `/swarm` 或 `invoke_subagent`；需要长期领域沉淀与跨轮次 KV Cache 时，复用或创建长期专题物理会话（命名示例 `[01]-[xxx]`），在需要独立开任务或向已有专题派单时按 `skills/session-memory-workflow/references/dispatch-runtime.md` 定界（明确 `EXPLORE` / `WORK`、文件白名单与验收条件），默认用宿主轻量发信协作，也可按需启用文件状态机队列与租约。
+- **编排与独立任务**由 `session-memory-workflow`（整合原 `workflow`、`task-loop`、`create-task`）统一承载。按任务规模与持续性选择最合适的方式：简单直改与单域排查可直接处理；并行扇出或阶段流水线推荐原生 `/run-workflow`；多角色协作或隔离沙箱推荐 `/swarm` 或 `invoke_subagent`；需要长期领域沉淀与跨轮次 KV Cache 时，复用或创建长期专题物理会话（命名示例 `[01]-[xxx]`），在需要独立开任务或向已有专题派单时按 `skills/session-memory-workflow/references/dispatch-runtime.md` 定界（明确 `EXPLORE` / `WORK`、文件白名单与验收条件），默认用宿主轻量发信协作，也可按需启用文件状态机队列与租约。
 
 ### 项目记忆与数据归属
 
@@ -19,7 +19,7 @@
 - **两个数据源**各有明确职责。`.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`）按宿主保存 `main_thread_id`、模块与会话绑定。`docs/MEMORY.md`、`docs/memory/` 和 `docs/change/` 存储主索引、专题知识和历史变更。记忆临时材料位于 `.agents/project-memory/`。
 - **接入契约**使用 `module_key` 和项目相对路径 `memory_doc`。已有文档可直接复用。已通过 `memory-init` 接入受控框架的 Codex 项目，在缺文档时使用 `project-memory.js provision` 建档。旧项目升级后沿用已有绑定与记忆。`--dry-run` 只预览。记忆运行时要求 Node.js 20+，会话脚本保留 Node.js 和 Python 入口。
 
-合并源码提供 **15 个整合技能**：`SMW` 总入口 [`session-memory-workflow`](skills/session-memory-workflow/SKILL.md)（与根总说明书 [`SKILL.md`](SKILL.md) 双向互引）、会话管理（[`session-init`](skills/session-init/SKILL.md)、[`init`](skills/init/SKILL.md)、[`new-session`](skills/new-session/SKILL.md)、[`rebuild-session`](skills/rebuild-session/SKILL.md)、[`session-control`](skills/session-control/SKILL.md)）、执行与协同（[`explore`](skills/explore/SKILL.md)、[`bugfix-dev`](skills/bugfix-dev/SKILL.md)、[`discuss`](skills/discuss/SKILL.md)、[`subagent`](skills/subagent/SKILL.md)）、项目记忆闭环（[`project-memory`](skills/project-memory/SKILL.md)、[`memory-init`](skills/memory-init/SKILL.md)、[`memory-get`](skills/memory-get/SKILL.md)、[`memory-put`](skills/memory-put/SKILL.md)、[`session-gotcha-extractor`](skills/session-gotcha-extractor/SKILL.md)）。[合并与接入契约](references/session-memory-workflow-migration.md) · [派单协议](references/dispatch-contract.md) · [Codex 宿主适配](references/sdk/codex.md) · [项目规则与记忆](docs/MEMORY.md)
+合并源码提供 **12 个整合技能**：`SMW` 总入口 [`session-memory-workflow`](skills/session-memory-workflow/SKILL.md)（与根总说明书 [`SKILL.md`](SKILL.md) 双向互引）、会话管理（[`session-init`](skills/session-init/SKILL.md)、[`init`](skills/init/SKILL.md)、[`new-session`](skills/new-session/SKILL.md)、[`rebuild-session`](skills/rebuild-session/SKILL.md)、[`session-control`](skills/session-control/SKILL.md)）、执行与协同（[`subagent`](skills/subagent/SKILL.md)）、项目记忆闭环（[`project-memory`](skills/project-memory/SKILL.md)、[`memory-init`](skills/memory-init/SKILL.md)、[`memory-get`](skills/memory-get/SKILL.md)、[`memory-put`](skills/memory-put/SKILL.md)、[`session-gotcha-extractor`](skills/session-gotcha-extractor/SKILL.md)）。[合并与接入契约](references/session-memory-workflow-migration.md) · [派单协议](references/dispatch-contract.md) · [Codex 宿主适配](references/sdk/codex.md) · [项目规则与记忆](docs/MEMORY.md)
 
 ---
 
@@ -53,7 +53,7 @@
   - 官方本地 `ConversationService` Connect HTTP+JSON（`/product.v1.ConversationService/<Method>`，封装于 `scripts/providers/agy_conversation_service.{js,py}` 与 `scripts/manage_agy_conversation.{js,py}`）：提供 `CreateConversation`（支持显式 `projectId` 与省略 `prompt` 创建空闲会话）、`ListConversations`、`GetConversation`、`UpdateConversation`（实时修改侧边栏 `title` / `archived` / `pinned` / `starred` / `tags` / `conversationGroupId`）与 `DeleteConversation`，并配合 `ForkConversation`（`branch-session`）实现完整历史步骤无感分叉。
 * **L3 物理文件系统直通与生命周期 Hooks**：
   - **4 维物理状态探针与转录内省**：直接读取 `~/.gemini/antigravity/presence/<id>.lock`（在场锁）与 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`（全量推理步骤、Thinking 思考链与 Tool Calls），结合 `conversation://<id>` 协议实现零延迟状态交叉验证与 UI 切屏；
-  - **Hooks 管道**：通过 `PreInvocation` 输出 `injectSteps: [{"ephemeralMessage": "..."}]` 实现零轨迹污染的上下文与规则注入；通过 `PreToolUse` 输出 `decision: "allow"|"deny"` 强制执行物理文件修改白名单（Allowlist）。
+  - AGY 普通输入静默，活动派单仅给一次短提示。PreToolUse 对匹配的写工具检查只读和白名单。Codex UserPromptSubmit 仅对已核实 Main 的 [WORK] 请求提示，健康异常另报。
 
 ### 2. 四大平台会话底层实现机制权威对照矩阵 (JSON)
 
@@ -216,10 +216,9 @@ session-memory-workflow/
 ├── config/                  # 用户配置与偏好定义
 │   ├── user_preferences.json # 用户偏好自解释配置文件
 │   └── README.md            # 配置参数详解手册
-├── rules/                   # 插件内置全局治理规则
-│   ├── engineering-principles.md
+├── rules/                   # 按需读取的派单规则
 │   └── task-loop-governance.md
-├── skills/                  # 15 个整合技能（含 session-memory-workflow 总入口与 references/dispatch-runtime.md）
+├── skills/                  # 12 个整合技能（含 session-memory-workflow 总入口与 references/dispatch-runtime.md）
 ├── references/              # 契约与 Schema 规范
 │   ├── sdk/                 # 跨厂商会话 SDK 规范目录
 │   │   ├── README.md        # SDK 抽象层与厂商索引
@@ -269,7 +268,7 @@ session-memory-workflow/
     "vendor": "Google Antigravity (AGY)",
     "method": "一键脚本同步 / agy CLI",
     "command": "node scripts/install_agy_plugin.js\n# 或 agy plugin install https://github.com/JHJ1848/session-memory-workflow.git",
-    "notes": "自动清理历史双副本死锁并校验 15 Skills + 2 Hooks 完整性"
+    "notes": "仅备份精确匹配的旧副本并校验 12 Skills + 2 Hooks 完整性"
   },
   {
     "vendor": "ZCode (GLM)",
@@ -297,12 +296,12 @@ claude plugin install session-memory-workflow@session-memory-workflow
 ```
 
 ### 2. Google Antigravity (AGY) 一键安装与同步
-Antigravity 官方用户插件目录位于 `~/.gemini/config/plugins/task-loop/`。使用内置安装器可自动排查并清理历史死锁冲突：
+Antigravity 官方用户插件目录位于 `~/.gemini/config/plugins/session-memory-workflow/`。安装器预检并备份受管副本，未知项保留。首次接管旧安装时核对差异后传 --previous-hash SHA256。中断后重跑先恢复，再执行更新。回滚用 node scripts/install_agy_plugin.js --rollback run-编号。
 ```bash
 # 一键安装与同步 (Node.js 18+, 推荐)
 node scripts/install_agy_plugin.js
 
-# 或 Python 3.8+ 备选
+# Python 兼容入口，同样需要 Node.js
 python scripts/install_agy_plugin.py
 
 # 仅预览安装计划与死锁检测 (Dry Run)
@@ -320,14 +319,14 @@ node scripts/install_zcode_plugin.js
 
 ### 4. OpenAI Codex 插件集成
 
-**从 GitHub 安装 `task-loop`**
+**从 GitHub 安装 `session-memory-workflow`**
 
 ```bash
 codex plugin marketplace add https://github.com/JHJ1848/session-memory-workflow.git
 codex plugin add session-memory-workflow@session-memory-workflow --json
 ```
 
-**更新已从 GitHub 安装的 `task-loop`**
+**更新已从 GitHub 安装的 `session-memory-workflow`**
 
 ```bash
 codex plugin marketplace upgrade session-memory-workflow --json
@@ -419,7 +418,7 @@ python scripts/install_zcode_plugin.py
       "├── EXPORT-INFO.md       # 导出时间与来源说明",
       "├── .zcode-plugin/plugin.json",
       "├── hooks/hooks.json     # SessionStart/UserPromptSubmit/PreToolUse 三钩子",
-      "├── skills/              # session-memory-workflow 等 15 个整合技能",
+      "├── skills/              # session-memory-workflow 等 12 个整合技能",
       "└── scripts/             # Hook 协议适配层 + 调度 Provider 全集"
     ]
   }
@@ -461,7 +460,7 @@ python scripts/install_zcode_plugin.py
 [
   { "check_id": "V1", "item": "插件列表可见", "method": "Plugin Management -> Installed 列表存在 task-loop 且开关为 Enabled" },
   { "check_id": "V2", "item": "Hook 可运行", "method": "task-loop 详情页三条 Hook 状态均为 runnable" },
-  { "check_id": "V3", "item": "上下文注入生效", "method": "新会话任意一轮顶部出现 '[Plugin: task-loop | 会话上下文感知]' 注入块（首轮显示'未注册会话'属正常, 提示运行 /init 登记）" },
+  { "check_id": "V3", "item": "静默与去重", "method": "普通输入无提示，活动派单首次有提示，重复输入静默" },
   { "check_id": "V4", "item": "命令行冒烟", "method": "手动回放采样 payload: echo '{\"session_id\":\"test\",\"cwd\":\".\"}' | node scripts/hooks/inject_session_context_zcode.js ，应输出合法 hookSpecificOutput JSON 且退出码 0" },
   { "check_id": "V5", "item": "会话内省可用", "method": "node scripts/find_project_sessions.js --vendor zcode 能列出本项目历史会话（依赖本机已有 ZCode 会话记录）" }
 ]
@@ -503,7 +502,7 @@ node scripts/install_zcode_plugin.js     # 幂等整目录覆盖, 无需先删�
   {
     "faq_id": "FAQ 3",
     "question": "插件已启用但会话没有任何注入",
-    "answer": "三查: 1) 详情页 Hook 是否 runnable; 2) 是否用了旧会话未重载，请新开一轮会话验证; 3) 运行 V4 命令行冒烟排除断言宿主环境缺 node 进 PATH 的可能。"
+    "answer": "普通会话默认静默。活动派单缺提示时检查宿主加载版本和身份分区。"
   },
   {
     "faq_id": "FAQ 4",
@@ -512,8 +511,8 @@ node scripts/install_zcode_plugin.js     # 幂等整目录覆盖, 无需先删�
   },
   {
     "faq_id": "FAQ 5",
-    "question": "为什么首轮流注入提示 '未注册会话 (Unregistered)'",
-    "answer": "这是预期行为：新会话尚未登记进项目状态机。需要在项目中作为治理中枢时，在会话内触发 session-init 或 init 技能 (/init) 完成登记，之后注入将变为完整的角色定位与专题规则。"
+    "question": "收尾会自动归档吗？",
+    "answer": "只提示脱敏差异。归档需要明确授权，只读任务不写。"
   }
 ]
 ```

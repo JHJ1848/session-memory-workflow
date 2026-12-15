@@ -1,11 +1,11 @@
 ---
 name: session-memory-workflow
-description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口说明书：涵盖 15 技能协同编排、六大跨厂商会话控制能力（新建/删除归档/重命名/位置排序/暂停/继续）、生命周期 Hook、独立任务定界与项目受控记忆闭环。"
+description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口说明书：涵盖 12 技能协同编排、六大跨厂商会话控制能力（新建/删除归档/重命名/位置排序/暂停/继续）、生命周期 Hook、独立任务定界与项目受控记忆闭环。"
 ---
 
 # Session Memory Workflow（`session-memory-workflow` / `SMW`）
 
-> **命名与双向索引说明**：插件包名、主入口 Skill 与总说明书已统一为 **`session-memory-workflow`（简称 `SMW`）**，整合原 `workflow`、`task-loop`、`jiaohuan-dev`、`create-task` 为 **15 个模块化专属 Skill**、生命周期 Hook（非独立 Skill）与项目受控记忆闭环；项目状态目录默认使用 `.agents/session-memory-workflow/`（兼容读取既有 `.agents/task-loop/`）。详细用户手册见 [`README.md`](README.md)，精简 Skill 入口见 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。
+> **命名与双向索引说明**：插件包名、主入口 Skill 与总说明书已统一为 **`session-memory-workflow`（简称 `SMW`）**，整合原 `workflow`、`task-loop`、`jiaohuan-dev`、`create-task` 为 **12 个模块化专属 Skill**、生命周期 Hook（非独立 Skill）与项目受控记忆闭环；项目状态目录默认使用 `.agents/session-memory-workflow/`（兼容读取既有 `.agents/task-loop/`）。详细用户手册见 [`README.md`](README.md)，精简 Skill 入口见 [`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md)。
 
 ---
 
@@ -17,7 +17,7 @@ description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口�
     "skill_name": "session-memory-workflow",
     "alias": "SMW",
     "doc_path": "skills/session-memory-workflow/SKILL.md",
-    "core_responsibility": "SMW 全局总入口：多模式协同编排分流（直改/explore/bugfix-dev、/run-workflow、/swarm、长期专题会话）、独立任务定界、派单与验收闭环。"
+    "core_responsibility": "SMW 全局总入口：多模式协同编排分流（只读/实施、/run-workflow、/swarm、长期专题会话）、独立任务定界、派单与验收闭环。"
   },
   {
     "skill_name": "session-control",
@@ -48,21 +48,6 @@ description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口�
     "skill_name": "rebuild-session",
     "doc_path": "skills/rebuild-session/SKILL.md",
     "core_responsibility": "重建已登记的 Codex 主会话或长期专题，交接上下文并归档旧会话。"
-  },
-  {
-    "skill_name": "discuss",
-    "doc_path": "skills/discuss/SKILL.md",
-    "core_responsibility": "短对话对齐问题、方案或决策，必要时再展开切换到执行工作流。"
-  },
-  {
-    "skill_name": "explore",
-    "doc_path": "skills/explore/SKILL.md",
-    "core_responsibility": "只读探索取证：梳理业务逻辑、对照实现与核查数据，区分事实与未核实项。"
-  },
-  {
-    "skill_name": "bugfix-dev",
-    "doc_path": "skills/bugfix-dev/SKILL.md",
-    "core_responsibility": "开发与缺陷修复执行链：查现状、定范围、白名单内最小改动、验证并交由审查与记忆归档。"
   },
   {
     "skill_name": "project-memory",
@@ -141,7 +126,7 @@ description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口�
 
 本插件不再强制单一会话任务调用，而是按任务规模、并发需求与领域持续性选择最合适的编排方式：
 
-1. **简单直改 / 单域排查**：直接处理，或按需加载 `explore`（只读取证）与 `bugfix-dev`（开发/修复），短讨论用 `discuss`。
+1. 旧 explore 只读取证，discuss 仅讨论。旧 dev、bugfix、bugfix-dev 按授权范围执行，先核实历史意图，按正常入口验收。
 2. **并行扇出 / 阶段流水线（AGY 原生推荐）**：面向多文件、多角度或分阶段聚合任务，直接使用 `/run-workflow`（`run_workflow`）。
 3. **多角色团队协作 / 共享看板（AGY 原生推荐）**：面向多角色协同、异步讨论或沙箱隔离，直接使用 `/swarm` 或 `invoke_subagent`。
 4. **长期领域沉淀 / 跨轮次 KV Cache**：需持久积累领域上下文、保留侧边栏物理会话或跨宿主协同时，按需复用或创建长期专题物理会话（`session-init` / `new-session` / `rebuild-session`，命名 `[01]-[xxx]`）；派单时按需采用轻量直接发信或可选文件状态机（详见 [`skills/session-memory-workflow/references/dispatch-runtime.md`](skills/session-memory-workflow/references/dispatch-runtime.md)）。
@@ -286,7 +271,7 @@ description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口�
 - **根总说明书与包清单**：[`SKILL.md`](SKILL.md)（`name: session-memory-workflow`） · [`README.md`](README.md) · [`plugin.json`](plugin.json) · [`.codex-plugin/session-memory-workflow/plugin.json`](.codex-plugin/session-memory-workflow/plugin.json)
 - **SMW 全局入口与派遣手册**：[`skills/session-memory-workflow/SKILL.md`](skills/session-memory-workflow/SKILL.md) · [`skills/session-memory-workflow/references/dispatch-runtime.md`](skills/session-memory-workflow/references/dispatch-runtime.md)
 - **会话生命周期控制技能**：[`skills/session-control/SKILL.md`](skills/session-control/SKILL.md) · [`skills/session-init/SKILL.md`](skills/session-init/SKILL.md) · [`skills/new-session/SKILL.md`](skills/new-session/SKILL.md) · [`skills/rebuild-session/SKILL.md`](skills/rebuild-session/SKILL.md) · [`skills/init/SKILL.md`](skills/init/SKILL.md)
-- **工程原则与治理规则**：[`AGENTS.md`](AGENTS.md) · [`rules/engineering-principles.md`](rules/engineering-principles.md) · [`rules/task-loop-governance.md`](rules/task-loop-governance.md)
+- **工程原则与治理规则**：[`AGENTS.md`](AGENTS.md) · [`rules/task-loop-governance.md`](rules/task-loop-governance.md)
 - **会话 SDK 与六大能力参考**：[`references/sdk/README.md`](references/sdk/README.md)（[AGY](references/sdk/agy.md) / [Session](references/sdk/session.md) / [Codex](references/sdk/codex.md) / [Claude](references/sdk/claude.md) / [ZCode](references/sdk/zcode.md)）
 - **派单契约与迁移说明**：[`references/dispatch-contract.md`](references/dispatch-contract.md) · [`references/session-memory-workflow-migration.md`](references/session-memory-workflow-migration.md)
 - **核心受控记忆**：[`docs/MEMORY.md`](docs/MEMORY.md)（下属 `[01]~[06]` 专题记忆见 `docs/memory/*.md`）

@@ -18,9 +18,9 @@ import tempfile
 import re
 
 try:
-    from . import host_vendor
+    from . import host_vendor, inject_session_context
 except ImportError:
-    import host_vendor
+    import host_vendor, inject_session_context
 
 # 影响边界: 宿主级 Agent 状态根目录由各厂商自行读写, 承载 Agent 的记忆、配置、凭据与技能,
 # 属于宿主状态而非项目业务文件。按目录列举而非按厂商分支, 接入新宿主只需追加一行,
@@ -717,6 +717,11 @@ def process_payload(payload, env=None, argv=None):
             reason = f"[task-loop PreToolUse DENY] Session '{conversation_id}' is missing, unregistered, or mismatched for vendor 'zcode'."
             return format_deny(reason, is_zcode_protocol)
 
+        if vendor == "antigravity":
+            dispatch = inject_session_context.find_active_dispatch(ws_root, conversation_id, env)
+            if dispatch and str(dispatch.get("task_type")).strip().lower() in inject_session_context.READ_ONLY_TASK_TYPES:
+                return format_deny("只读派单禁止写入。", is_zcode_protocol)
+
         # 显式严格模式 (TASK_LOOP_STRICT_GATE=1): 恢复全量注册会话校验与主会话只读红线
         if is_strict_gate:
             if not conversation_id:
@@ -729,7 +734,7 @@ def process_payload(payload, env=None, argv=None):
             if is_main_session:
                 for target_file, norm_target in governed_targets:
                     if not is_governance_or_state_file(norm_target, norm_ws_root):
-                        reason = f"[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 ({target_file})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。"
+                        reason = f"[task-loop PreToolUse DENY] 主会话硬性治理红线：严格模式禁止写业务文件。"
                         return format_deny(reason, is_zcode_protocol)
                 return {} if is_zcode_protocol else {"decision": "allow"}
 
@@ -739,13 +744,7 @@ def process_payload(payload, env=None, argv=None):
                 return format_deny(reason, is_zcode_protocol)
             for target_file, _ in governed_targets:
                 if not is_path_allowed(target_file, strict_allowlist, ws_root):
-                    main_thread_id = extract_main_thread_id(session_data, vendor) or "<main_thread_id>"
-                    req_json = json.dumps({
-                        "type": "ALLOWLIST_EXPANSION_REQUEST",
-                        "target_files": [target_file],
-                        "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"
-                    }, indent=2, ensure_ascii=False)
-                    reason = f"[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '{target_file}' 不在当前任务白名单 (Allowlist: [{', '.join(strict_allowlist)}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('{main_thread_id}', '{req_json}')"
+                    reason = os.path.basename(target_file)[:64] + " 不在当前任务白名单，扩围需确认。ALLOWLIST_EXPANSION_REQUEST"
                     return format_deny(reason, is_zcode_protocol)
             return {} if is_zcode_protocol else {"decision": "allow"}
 
@@ -758,13 +757,7 @@ def process_payload(payload, env=None, argv=None):
 
         for target_file, _ in governed_targets:
             if not is_path_allowed(target_file, allowlist, ws_root):
-                main_thread_id = extract_main_thread_id(session_data, vendor) or "<main_thread_id>"
-                req_json = json.dumps({
-                    "type": "ALLOWLIST_EXPANSION_REQUEST",
-                    "target_files": [target_file],
-                    "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"
-                }, indent=2, ensure_ascii=False)
-                reason = f"[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '{target_file}' 不在当前任务白名单 (Allowlist: [{', '.join(allowlist)}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('{main_thread_id}', '{req_json}')"
+                reason = os.path.basename(target_file)[:64] + " 不在当前任务白名单，扩围需确认。ALLOWLIST_EXPANSION_REQUEST"
                 return format_deny(reason, is_zcode_protocol)
 
         return {} if is_zcode_protocol else {"decision": "allow"}

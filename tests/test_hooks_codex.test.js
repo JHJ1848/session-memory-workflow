@@ -48,7 +48,7 @@ function fixture() {
   writeJson(registryFile, registry);
   const f = {
     root, registryFile, transcript, env, registry, meta,
-    payload: { hook_event_name: 'UserPromptSubmit', session_id: MAIN, cwd: root, transcript_path: transcript },
+    payload: { hook_event_name: 'UserPromptSubmit', prompt: '[WORK] 已授权任务', session_id: MAIN, cwd: root, transcript_path: transcript },
     saveRegistry() { writeJson(registryFile, registry); },
     saveMeta(value = meta) {
       fs.writeFileSync(transcript, JSON.stringify({ type: 'session_meta', payload: value }) + '\n', 'utf8');
@@ -106,11 +106,14 @@ function countIO(fn, transcript, registryFile) {
   finally { fs.openSync = originalOpen; fs.readSync = originalRead; fs.readFileSync = originalReadFile; fs.closeSync = originalClose; }
 }
 
-test('registered Main produces a short dispatch context', f => {
+for (const prompt of ['', '你好', '只读查看项目', '[EXPLORE] inspect', '讨论 [WORK] 格式']) {
+  test('ordinary Main stays quiet: ' + prompt, f => quiet(f, { ...f.payload, prompt }));
+}
+test('explicit WORK produces a short dispatch context', f => {
   const out = f.run();
   assert.ok(isMain(out)); assert.ok(!isHealth(out));
   assert.strictEqual(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
-  for (const text of ['vendors.codex.modules', 'send_message_to_thread', 'wait_threads', 'bugfix-dev', 'Allowlist', 'resumable=true', 'id_kind=threadId', 'WORK', '简单改动可直做']) {
+  for (const text of ['验收', '记忆差异', '确认后归档']) {
     assert.ok(out.hookSpecificOutput.additionalContext.includes(text));
   }
   assert.strictEqual(out.hookSpecificOutput.additionalContext.includes('临时子代理仅按用户明确要求启用'), false);

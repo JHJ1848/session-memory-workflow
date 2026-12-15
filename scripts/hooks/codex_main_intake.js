@@ -22,7 +22,7 @@ const RESPONSE_TYPES = new Set([
 ]);
 
 function additionalContext() {
-  return '[session-memory-workflow Main] 简单改动可直做；需长期续接查 vendors.codex.modules(resumable=true,id_kind=threadId)，用 send_message_to_thread 派单、wait_threads 收件；WORK 派单建议加载 bugfix-dev 附 Allowlist 与验收。';
+  return '按派单范围验收。收尾仅提示脱敏后的记忆差异，确认后归档。';
 }
 
 /**
@@ -76,7 +76,9 @@ function processPayload(payload, env = process.env, now = Date.now()) {
   let context;
   const message = additionalContext();
   try {
-    context = health.resolveSession(payload, env, fd => hasCurrentMainContext(fd, message));
+    const work = /^\s*\[WORK\](?:\s|$)/i.test(payload.prompt || '');
+    context = health.resolveSession(payload, env, work ? fd => hasCurrentMainContext(fd, message) : undefined);
+    if (context && !work) context.mainContextPresent = true;
   } catch {
     return {};
   }

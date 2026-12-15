@@ -26,7 +26,7 @@
 
 ## 对 bugfix-dev 的建议
 
-现有 Skill 已覆盖历史设计意图、根因说明、读写范围、性能取证和独立审查。建议沿现有流程补三个具体动作。 [当前 bugfix-dev](../skills/bugfix-dev/SKILL.md)
+现有 Skill 已覆盖历史设计意图、根因说明、读写范围、性能取证和独立审查。建议沿现有流程补三个具体动作。
 
 1. **先定义失败信号。** 在根因卡中记录公开入口、输入、触发条件和可观察结果。修复后用同一场景对照。当前项目可使用人工复现和已有的脱敏日志，遵循项目的自动测试约束。 [Matt 排障 Skill](https://github.com/mattpocock/skills/blob/main/skills/engineering/diagnosing-bugs/SKILL.md)
 2. **按失败类型回到前提。** 现有规则处理三次独立排查假设被排除的情况。若三次修复都未改变失败信号，另行复核架构假设和观察点，再决定后续方案。 [Superpowers 实施阶段](https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md#phase-4-implementation)

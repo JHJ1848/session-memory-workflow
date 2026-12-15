@@ -4,16 +4,12 @@
   "header_namespace": "[Plugin: session-memory-workflow | 会话上下文感知]",
   "plugin_rules": {
     "main_session": [
-      "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/session-memory-workflow/sessions.json 与技能 session-memory-workflow。"
+      "按授权范围验收。"
     ],
     "topic_session": [
-      "- 指引: 无阻塞派单时可直接协助本领域；承接主会话派单时守 Allowlist 边界并按需 send_message(recipient=\"{main_thread_id}\") 回传。"
+      "限派单范围，收尾回报证据和脱敏差异，确认后归档。"
     ],
-    "unregistered_with_main": [
-      "- 提示: 未绑定专题（主会话: {main_thread_id}）；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。"
-    ],
-    "unregistered_no_main": [
-      "- 提示: 未绑定专题；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。"
-    ]
+    "unregistered_with_main": [],
+    "unregistered_no_main": []
   }
 }

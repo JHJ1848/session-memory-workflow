@@ -97,20 +97,8 @@ function testHooks() {
     };
     const mainRes = processInjectPayload(mainPayload);
     assert.ok(Array.isArray(mainRes.injectSteps), 'injectSteps must be an array');
-    assert.strictEqual(mainRes.injectSteps.length, 1);
-    const mainMsg = mainRes.injectSteps[0].ephemeralMessage;
-    assert.ok(mainMsg.includes('身份: 主会话 (Main Thread) | 专题: [主会话] 任务编排 & 治理中枢'));
-    assert.ok(mainMsg.includes('关联记忆: docs/MEMORY.md'));
-    assert.ok(mainMsg.includes('session-memory-workflow'));
-    assert.ok(mainMsg.includes('/run-workflow'));
-    assert.ok(mainMsg.includes('/swarm'));
-    assert.strictEqual(mainMsg.includes('Turn #'), false);
-    assert.strictEqual(mainMsg.includes('专题集群态势:'), false);
-    assert.strictEqual(mainMsg.includes('严禁主会话自身直接编辑模块业务代码'), false);
-    assert.ok(mainMsg.length <= 350, `Main hook injection must stay <= 350 chars, got ${mainMsg.length}`);
-
-    const mainResTurn15 = processInjectPayload({ ...mainPayload, invocationNum: 15 });
-    assert.strictEqual(mainResTurn15.injectSteps[0].ephemeralMessage, mainMsg, 'Hook output must stay byte-identical across turns for KV Cache');
+    assert.deepStrictEqual(mainRes.injectSteps, []);
+    assert.deepStrictEqual(processInjectPayload({...mainPayload, invocationNum: 15}).injectSteps, []);
 
     // 1.2 Topic session test (with active task and memory docs)
     const topicDetails = getSessionDetails('hook-topic-uuid-5678', sessionsData);
@@ -128,14 +116,8 @@ function testHooks() {
     const topicRes = processInjectPayload(topicPayload);
     assert.strictEqual(topicRes.injectSteps.length, 1);
     const msg = topicRes.injectSteps[0].ephemeralMessage;
-    assert.ok(msg.includes('会话 ID: hook-topic-uuid-5678'));
-    assert.ok(msg.includes('身份: 专题会话 (Topic Session) | 模块: hook | 专题: [钩子专题] Hooks体系 & 状态拦截'));
-    assert.ok(msg.includes('关联记忆: docs/memory/hook.md'));
-    assert.ok(msg.includes('活跃任务 [TASK-HOOK-01]:'));
-    assert.ok(msg.includes('Allowlist:'));
-    assert.ok(msg.includes('send_message(recipient='));
-    assert.strictEqual(msg.includes('Turn #'), false);
-    assert.ok(msg.length <= 420, `Topic hook injection must stay <= 420 chars, got ${msg.length}`);
+    assert.ok(msg.includes('白名单') && msg.includes('确认') && msg.length < 55);
+    assert.ok(!msg.includes(topicPayload.conversationId));
 
     // 1.2b Idle topic session (without blocking task) allows direct user assistance + optional send_message
     const idleTopicRes = processInjectPayload({
@@ -144,12 +126,7 @@ function testHooks() {
       invocationNum: 1,
       isTest: true
     });
-    assert.strictEqual(idleTopicRes.injectSteps.length, 1);
-    const idleMsg = idleTopicRes.injectSteps[0].ephemeralMessage;
-    assert.ok(idleMsg.includes('身份: 专题会话 (Topic Session)'));
-    assert.ok(idleMsg.includes('无阻塞派单时可直接协助本领域'));
-    assert.ok(idleMsg.includes('send_message(recipient='));
-    assert.strictEqual(idleMsg.includes('严禁擅自修改业务代码'), false);
+    assert.deepStrictEqual(idleTopicRes.injectSteps, []);
 
     // 1.3 Unregistered session fallback
     const unknownDetails = getSessionDetails('unknown-uuid-9999', sessionsData);
@@ -163,18 +140,7 @@ function testHooks() {
       isTest: true
     };
     const unknownRes = processInjectPayload(unknownPayload);
-    assert.strictEqual(unknownRes.injectSteps.length, 1);
-    const unknownMsg = unknownRes.injectSteps[0].ephemeralMessage;
-    assert.ok(unknownMsg.includes('unknown-uuid-9999'));
-    assert.ok(unknownMsg.includes('身份: 未注册会话 (Unregistered)'));
-    assert.ok(unknownMsg.includes('main-thread-uuid-1234'));
-    assert.ok(unknownMsg.includes('/swarm'));
-    assert.ok(unknownMsg.includes('/run-workflow'));
-    assert.ok(unknownMsg.includes('/session-init'));
-    assert.ok(unknownMsg.includes('session-memory-workflow'));
-    assert.strictEqual(unknownMsg.includes('Turn #'), false);
-    assert.strictEqual(unknownMsg.includes('严禁执行 /init'), false);
-    assert.strictEqual(unknownMsg.includes('[Plugin: task-loop | 专题会话约束规则]'), false);
+    assert.deepStrictEqual(unknownRes.injectSteps, []);
 
     // 1.4 Skip injection when workspace lacks .agents/task-loop registry
     const emptyWs = fs.mkdtempSync(path.join(os.tmpdir(), 'test_hooks_empty_'));
@@ -223,6 +189,14 @@ function testHooks() {
     };
     const writeAllowedRes = processAllowlistPayload(writeAllowedPayload);
     assert.strictEqual(writeAllowedRes.decision, 'allow');
+
+    const todoPath = path.join(agentDir, 'todo.json');
+    const readonly = JSON.parse(JSON.stringify(todoData));
+    readonly.items[0].task_type = 'EXPLORE';
+    fs.writeFileSync(todoPath, JSON.stringify(readonly));
+    assert.strictEqual(processAllowlistPayload(writeAllowedPayload).decision, 'deny');
+    assert.ok(processInjectPayload(topicPayload).injectSteps[0].ephemeralMessage.includes('只读'));
+    fs.writeFileSync(todoPath, JSON.stringify(todoData));
 
     // 2.3 Write tool within directory allowlist (scripts/hooks/test.js) -> Allowed
     const writeDirAllowedPayload = {
@@ -439,7 +413,7 @@ function testHooks() {
       isTest: true
     }, {}, ['node', 'inject_session_context.js']);
     assert.ok(Array.isArray(agy2PreInvRes.injectSteps) && agy2PreInvRes.injectSteps.length === 1, 'AGY 2.0 real UUID with hookEventName=PreInvocation must emit injectSteps');
-    assert.ok(agy2PreInvRes.injectSteps[0].ephemeralMessage.includes(realTopicUuid));
+    assert.ok(!agy2PreInvRes.injectSteps[0].ephemeralMessage.includes(realTopicUuid));
 
     const agy2UnregRes = processInjectPayload({
       conversationId: realMainUuid,
@@ -449,8 +423,7 @@ function testHooks() {
       invocationNum: 1,
       isTest: true
     }, {}, ['node', 'inject_session_context.js', '--vendor', 'antigravity']);
-    assert.ok(Array.isArray(agy2UnregRes.injectSteps) && agy2UnregRes.injectSteps.length === 1, 'Unregistered AGY 2.0 UUID with --vendor antigravity must emit injectSteps');
-    assert.ok(agy2UnregRes.injectSteps[0].ephemeralMessage.includes('未注册会话'));
+    assert.deepStrictEqual(agy2UnregRes.injectSteps, []);
 
     const agy2WriteDeny = processAllowlistPayload({
       conversationId: realTopicUuid,

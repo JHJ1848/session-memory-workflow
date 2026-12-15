@@ -153,6 +153,10 @@ function createMemoryScaffold(memoryPath, agentsPath) {
   return [
     '# 项目记忆与治理中枢 (docs/MEMORY.md)',
     '',
+    '## 当前状态与关键约束',
+    '',
+    '## 工作区导航与待办',
+    '',
     '## 记忆双向绑定索引',
     '',
     markerBlock(MAIN_INDEX_START, MAIN_INDEX_END, [

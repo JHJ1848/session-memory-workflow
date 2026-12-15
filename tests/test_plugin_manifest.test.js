@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
-const RELEASE_VERSION = '1.7.0-rc.1';
+const RELEASE_VERSION = '1.7.0-rc.2';
 
 function runPluginManifestTests() {
   const rootDir = path.resolve(__dirname, '..');
@@ -70,7 +70,7 @@ function runPluginManifestTests() {
   const rulesPath = path.join(rootDir, 'rules', 'task-loop-governance.md');
   assert.strictEqual(fs.existsSync(rulesPath), true, 'rules/task-loop-governance.md must exist');
 
-  // 4. Verify 15 integrated skills (legacy workflow/task-loop/create-task and hook must not exist)
+  // 4. Verify 12 integrated skills (legacy workflow/task-loop/create-task and hook must not exist)
   const expectedSkills = [
     'session-memory-workflow',
     'session-control',
@@ -79,9 +79,6 @@ function runPluginManifestTests() {
     'session-init',
     'new-session',
     'rebuild-session',
-    'discuss',
-    'explore',
-    'bugfix-dev',
     'project-memory',
     'memory-get',
     'memory-put',
@@ -91,7 +88,7 @@ function runPluginManifestTests() {
   assert.deepStrictEqual(
     pluginData.capabilities.skills,
     expectedSkills.map((skillName) => `skills/${skillName}`),
-    'plugin.json capabilities.skills must declare the exact 15 integrated skills',
+    'plugin.json capabilities.skills must declare the exact 12 integrated skills',
   );
   for (const skillName of expectedSkills) {
     const skillPath = path.join(rootDir, 'skills', skillName, 'SKILL.md');
@@ -158,7 +155,7 @@ function runPluginManifestTests() {
     );
   }
 
-  console.log('Node.js Plugin Manifest & 15 Integrated Skills Tests PASSED!');
+  console.log('Node.js Plugin Manifest & 12 Integrated Skills Tests PASSED!');
 }
 
 runPluginManifestTests();

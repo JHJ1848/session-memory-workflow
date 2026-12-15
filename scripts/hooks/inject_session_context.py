@@ -3,27 +3,35 @@
 """
 [Hook Script] Inject Session Context (PreInvocation)
 
-Google Antigravity PreInvocation Hook
-1. 从 stdin (或环境变量) 获取当前会话 ID (conversationId)
-2. 匹配 sessions.json 获取会话基础信息 (是否主会话 / 主题 / ID / 创建时间 / 更新时间 / 关联记忆等)
-3. 读取 templates/prompt_templates.json 标准化模板
-4. 仅注入属于本 Plugin 范围的会话感知与专属规则 (全部带 [Plugin: task-loop | 前缀)，零污染全局外部规范
+Google Antigravity PreInvocation Hook (默认静默优化)
+1. 从 stdin (或环境变量) 获取当前会话 ID (conversationId) 并执行跨厂商身份隔离校验
+2. AGY 协议下普通主会话/空闲专题/未注册会话默认静默 ({ injectSteps: [] })，保护 KV Cache
+3. 仅在确有活动派单 (todo.json / dispatch/*.json / TASK_LOOP_ALLOWLIST) 时注入一次短差量，
+   不含身份 ID 与通用教程，保留收尾脱敏差异与禁自动写记忆提示
+4. ZCode / Claude / Codex 宿主分支保持原有协议与行为不变
 
 Input: stdin JSON ({ conversationId, workspacePaths, modelName, invocationNum, ... })
-Output: stdout JSON ({ injectSteps: [{ ephemeralMessage: "..." }] })
+Output: stdout JSON ({ injectSteps: [] | [{ ephemeralMessage: "..." }] })
 """
 
+import hashlib
 import os
 import sys
 import json
 import re
+import tempfile
+import time
 
 try:
     from . import host_vendor
 except ImportError:
-    import host_vendor
+    import host_vendor, inject_session_context
 
 UUID_SESSION_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+TERMINAL_TASK_STATUSES = {"done", "completed", "cancelled", "canceled", "closed", "archived"}
+ACTIVE_DISPATCH_STATUSES = {"in_progress", "dispatched", "working", "revising", "rejected", "awaiting_approval"}
+READ_ONLY_TASK_TYPES = {"explore", "read_only", "readonly", "read-only"}
+AGY_DISPATCH_ONCE_TTL_SEC = 24 * 60 * 60
 
 if sys.platform == "win32":
     try:
@@ -126,6 +134,288 @@ def find_active_todo(ws_root, conversation_id):
         except Exception:
             pass
     return None
+
+
+def parse_env_allowlist(env=None):
+    if env is None or (not isinstance(env, dict) and not hasattr(env, "get")):
+        return None
+    raw = env.get("TASK_LOOP_ALLOWLIST")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            cleaned = [item.strip() for item in parsed if isinstance(item, str) and item.strip()]
+            return cleaned if cleaned else None
+    except Exception:
+        pass
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    return parts if parts else None
+
+
+def _sanitize_allowlist(items):
+    if not isinstance(items, list):
+        return []
+    seen = set()
+    result = []
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        trimmed = item.strip()
+        if not trimmed or trimmed in seen:
+            continue
+        seen.add(trimmed)
+        result.append(trimmed)
+    return result
+
+
+def find_active_dispatch(ws_root, conversation_id, env=None):
+    """只读检索当前会话的活动派单 (todo.json -> dispatch/*.json -> TASK_LOOP_ALLOWLIST)。"""
+    if not conversation_id:
+        return None
+
+    closed_task_ids = set()
+    matched_todo = None
+
+    if ws_root:
+        todo_candidates = [
+            os.path.join(ws_root, ".agents", "session-memory-workflow", "todo.json"),
+            os.path.join(ws_root, ".agents", "task-loop", "todo.json"),
+        ]
+        todo_path = next((p for p in todo_candidates if os.path.exists(p)), None)
+        if todo_path:
+            try:
+                with open(todo_path, "r", encoding="utf-8") as f:
+                    todo_data = json.load(f)
+                items = todo_data.get("items") if isinstance(todo_data, dict) else None
+                if isinstance(items, list):
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        raw_st = item.get("status") if "status" in item else item.get("state")
+                        st = str(raw_st or "").strip().lower()
+                        if item.get("id") and st in TERMINAL_TASK_STATUSES:
+                            closed_task_ids.add(str(item["id"]))
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        if item.get("assignee_thread_id") != conversation_id:
+                            continue
+                        raw_st = item.get("status") if "status" in item else item.get("state")
+                        st = str(raw_st or "").strip().lower()
+                        if st in ACTIVE_DISPATCH_STATUSES:
+                            matched_todo = item
+                            break
+            except Exception:
+                pass
+
+    matched_packets = []
+    if ws_root:
+        dispatch_candidates = [
+            os.path.join(ws_root, ".agents", "session-memory-workflow", "dispatch"),
+            os.path.join(ws_root, ".agents", "task-loop", "dispatch"),
+        ]
+        dispatch_dir = next((p for p in dispatch_candidates if os.path.isdir(p)), None)
+        if dispatch_dir:
+            try:
+                files = sorted(f for f in os.listdir(dispatch_dir) if f.endswith(".json"))
+                packets = []
+                for fname in files:
+                    try:
+                        with open(os.path.join(dispatch_dir, fname), "r", encoding="utf-8") as f:
+                            pkt = json.load(f)
+                        if isinstance(pkt, dict):
+                            packets.append((fname, pkt))
+                    except Exception:
+                        pass
+                packets.sort(
+                    key=lambda pair: (str(pair[1].get("created_at") or ""), pair[0]),
+                    reverse=True,
+                )
+                for _, pkt in packets:
+                    if pkt.get("target_thread_id") != conversation_id:
+                        continue
+                    raw_pkt_st = pkt.get("status") if "status" in pkt else pkt.get("state")
+                    pkt_status = str(raw_pkt_st or "").strip().lower()
+                    if pkt_status in TERMINAL_TASK_STATUSES:
+                        continue
+                    pkt_task_id = pkt.get("task_id")
+                    if pkt_task_id and str(pkt_task_id) in closed_task_ids:
+                        continue
+                    matched_packets.append(pkt)
+            except Exception:
+                pass
+
+    if matched_todo is not None:
+        todo_id = str(matched_todo["id"]) if matched_todo.get("id") else None
+        companion_pkt = None
+        if todo_id:
+            companion_pkt = next((p for p in matched_packets if p.get("task_id") and str(p["task_id"]) == todo_id), None)
+        if not todo_id and matched_packets:
+            companion_pkt = matched_packets[0]
+        goal = matched_todo.get("agent_goal") if isinstance(matched_todo.get("agent_goal"), dict) else {}
+        todo_allow = _sanitize_allowlist(
+            matched_todo.get("allowlist")
+            if isinstance(matched_todo.get("allowlist"), list) and len(matched_todo["allowlist"]) > 0
+            else goal.get("allowlist")
+        )
+        pkt_allow = _sanitize_allowlist(companion_pkt.get("allowlist")) if companion_pkt else []
+        raw_st = matched_todo.get("status") if "status" in matched_todo else matched_todo.get("state")
+        st = str(raw_st or "in_progress").strip().lower() or "in_progress"
+        pkt_auth = companion_pkt.get("authorization") if (companion_pkt and isinstance(companion_pkt.get("authorization"), dict)) else {}
+        resolved_id = todo_id
+        if not resolved_id and companion_pkt:
+            raw_id = companion_pkt.get("task_id") or companion_pkt.get("run_id")
+            resolved_id = str(raw_id) if raw_id else None
+        resolved_run_id = (
+            str(matched_todo["run_id"]) if matched_todo.get("run_id")
+            else (str(companion_pkt["run_id"]) if (companion_pkt and companion_pkt.get("run_id")) else None)
+        )
+        raw_title = (
+            matched_todo.get("title")
+            or goal.get("objective")
+            or matched_todo.get("objective")
+            or (companion_pkt.get("title") if companion_pkt else None)
+            or (companion_pkt.get("objective") if companion_pkt else None)
+            or ""
+        )
+        return {
+            "id": resolved_id,
+            "run_id": resolved_run_id,
+            "title": str(raw_title).strip(),
+            "status": st,
+            "allowlist": todo_allow if todo_allow else pkt_allow,
+            "task_type": (
+                matched_todo.get("task_type")
+                or goal.get("change_intent")
+                or (companion_pkt.get("task_type") if companion_pkt else None)
+                or pkt_auth.get("change_intent")
+                or None
+            ),
+            "created_at": matched_todo.get("created_at") or (companion_pkt.get("created_at") if companion_pkt else None),
+            "updated_at": matched_todo.get("updated_at") or (companion_pkt.get("updated_at") if companion_pkt else None),
+            "source": "todo",
+        }
+
+    if matched_packets:
+        pkt = matched_packets[0]
+        raw_pkt_st = pkt.get("status") if "status" in pkt else pkt.get("state")
+        pkt_status = str(raw_pkt_st or "").strip().lower() or "dispatched"
+        pkt_auth = pkt.get("authorization") if isinstance(pkt.get("authorization"), dict) else {}
+        resolved_id = str(pkt["task_id"]) if pkt.get("task_id") else (str(pkt["run_id"]) if pkt.get("run_id") else None)
+        return {
+            "id": resolved_id,
+            "run_id": str(pkt["run_id"]) if pkt.get("run_id") else None,
+            "title": str(pkt.get("title") or pkt.get("objective") or "").strip(),
+            "status": pkt_status,
+            "allowlist": _sanitize_allowlist(pkt.get("allowlist")),
+            "task_type": pkt.get("task_type") or pkt_auth.get("change_intent") or None,
+            "created_at": pkt.get("created_at") or None,
+            "updated_at": pkt.get("updated_at") or None,
+            "source": "dispatch",
+        }
+
+    env_allowlist = parse_env_allowlist(env)
+    if env_allowlist:
+        return {
+            "id": "env-allowlist",
+            "run_id": None,
+            "title": "",
+            "status": "dispatched",
+            "allowlist": _sanitize_allowlist(env_allowlist),
+            "task_type": None,
+            "created_at": None,
+            "updated_at": None,
+            "source": "env",
+        }
+
+    return None
+
+
+def _normalize_path_for_fingerprint(p):
+    if not p:
+        return ""
+    resolved = normalize_path(os.path.abspath(p))
+    if sys.platform == "win32" or re.match(r"^[a-zA-Z]:/", resolved):
+        resolved = resolved.lower()
+    while len(resolved) > 1 and resolved.endswith("/") and not re.match(r"^[a-zA-Z]:/$", resolved):
+        resolved = resolved[:-1]
+    return resolved
+
+
+def compute_dispatch_fingerprint(ws_root, conversation_id, active_dispatch):
+    dispatch = active_dispatch if isinstance(active_dispatch, dict) else {}
+    sorted_allowlist = sorted(_sanitize_allowlist(dispatch.get("allowlist")))
+    payload_tuple = [
+        _normalize_path_for_fingerprint(ws_root),
+        str(conversation_id or ""),
+        str(dispatch.get("id") or ""),
+        str(dispatch.get("run_id") or ""),
+        str(dispatch.get("status") or ""),
+        str(dispatch.get("title") or ""),
+        str(dispatch.get("task_type") or ""),
+        str(dispatch.get("created_at") or ""),
+        sorted_allowlist,
+    ]
+    serialized = json.dumps(payload_tuple, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:32]
+
+
+def claim_agy_dispatch_once(fingerprint, env=None, invocation_num=None):
+    """同一活动派单指纹仅放行一次注入；状态文件仅落盘于临时目录（绝不写入工作区）。"""
+    raw_custom_dir = env.get("SMW_HOOK_STATE_DIR") if (env is not None and hasattr(env, "get")) else None
+    custom_dir = raw_custom_dir.strip() if isinstance(raw_custom_dir, str) and raw_custom_dir.strip() else None
+    state_dir = custom_dir or tempfile.gettempdir()
+    lock_path = os.path.join(state_dir, f".smw-agy-dispatch-once-{fingerprint}.lock")
+    now = time.time()
+
+    try:
+        if custom_dir and not os.path.exists(custom_dir):
+            os.makedirs(custom_dir, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(str(int(now * 1000)))
+        return True
+    except FileExistsError:
+        try:
+            content = ""
+            try:
+                with open(lock_path, "r", encoding="utf-8") as f:
+                    content = f.read().strip()
+            except Exception:
+                pass
+            if content.isdigit():
+                ts_sec = int(content) / 1000.0
+                if 0 <= (now - ts_sec) < AGY_DISPATCH_ONCE_TTL_SEC:
+                    return False
+            mtime = os.path.getmtime(lock_path)
+            if 0 <= (now - mtime) < AGY_DISPATCH_ONCE_TTL_SEC:
+                return False
+            try:
+                os.remove(lock_path)
+            except Exception:
+                pass
+            fd2 = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd2, "w", encoding="utf-8") as f:
+                f.write(str(int(now * 1000)))
+            return True
+        except Exception:
+            return False
+    except Exception:
+        if invocation_num is None or isinstance(invocation_num, bool):
+            return False
+        if isinstance(invocation_num, str) and not invocation_num.strip():
+            return False
+        try:
+            return int(invocation_num) in (0, 1)
+        except Exception:
+            return False
+
+
+def generate_agy_dispatch_delta(dispatch):
+    if str(dispatch.get("task_type") or "").strip().lower() in READ_ONLY_TASK_TYPES:
+        return "只读取证，收尾仅报脱敏差异。"
+    return "限白名单，回报验收证据。记忆有差异时脱敏提示，确认后归档。"
 
 
 def match_in_vendor_data(conversation_id, data):
@@ -363,19 +653,19 @@ def get_plugin_topic_rules(details, templates, main_thread_id=None):
         if main_thread_id:
             lines.extend(render_rule_lines(
                 plugin_rules.get("unregistered_with_main"),
-                f"- 提示: 未绑定专题（主会话: {main_thread_id}）；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。",
+                f"按需登记专题。",
                 main_thread_id
             ))
         else:
             lines.extend(render_rule_lines(
                 plugin_rules.get("unregistered_no_main"),
-                "- 提示: 未绑定专题；/swarm、/run-workflow 或临时子代理可直接执行，需长期绑定可运行 /session-init（入口技能: session-memory-workflow）。",
+                "按需登记专题。",
                 ""
             ))
     elif details.get("is_main"):
         lines.extend(render_rule_lines(
             plugin_rules.get("main_session"),
-            "- 指引: 简单直改就地闭环；并发扇出用 /run-workflow；多角色用 /swarm；长期领域派单见 .agents/session-memory-workflow/sessions.json 与技能 session-memory-workflow。",
+            "按授权范围验收。",
             main_thread_id or ""
         ))
     else:
@@ -386,7 +676,7 @@ def get_plugin_topic_rules(details, templates, main_thread_id=None):
             topic_rules = mod_rules if (isinstance(mod_rules, list) and len(mod_rules) > 0) else (plugin_rules.get("topic_session") or plugin_rules.get("generic_topic"))
             lines.extend(render_rule_lines(
                 topic_rules,
-                f"- 指引: 无阻塞派单时可直接协助本领域；承接主会话派单时守 Allowlist 边界并按需 send_message(recipient=\"{target_main_id}\") 回传。",
+                f"限派单范围，收尾回报证据和脱敏差异，确认后归档。",
                 target_main_id
             ))
 
@@ -684,38 +974,48 @@ def process_payload(payload, env=None, argv=None):
         session_data = find_sessions_registry(ws_root, target_vendor or ("antigravity" if is_agy_envelope else None))
         if not target_vendor and conversation_id and is_registered_for_vendor(session_data, conversation_id, "antigravity"):
             target_vendor = "antigravity"
+        # 跨厂商身份隔离：会话已注册在其他宿主分区且未在 antigravity 注册时，即使携带 --vendor antigravity 也静默跳过
+        # 若当前命中的是单厂商镜像 sessions.antigravity.json，补充只读核对统一 sessions.json 防止跨宿主漏判
+        cross_vendor_data = (
+            session_data
+            if (isinstance(session_data, dict) and isinstance(session_data.get("vendors"), dict))
+            else (find_sessions_registry(ws_root, None) or session_data)
+        )
         if (
             target_vendor == "antigravity"
-            and not declared_vendor
-            and not payload.get("vendor")
             and conversation_id
             and (
-                is_registered_for_vendor(session_data, conversation_id, "codex")
-                or is_registered_for_vendor(session_data, conversation_id, "zcode")
-                or is_registered_for_vendor(session_data, conversation_id, "claude")
+                is_registered_for_vendor(cross_vendor_data, conversation_id, "codex")
+                or is_registered_for_vendor(cross_vendor_data, conversation_id, "zcode")
+                or is_registered_for_vendor(cross_vendor_data, conversation_id, "claude")
             )
             and not is_registered_for_vendor(session_data, conversation_id, "antigravity")
+            and not is_registered_for_vendor(cross_vendor_data, conversation_id, "antigravity")
         ):
             target_vendor = None
 
-        if not conversation_id or not target_vendor:
+        if not conversation_id or target_vendor != "antigravity":
             return {"injectSteps": []}
         if not session_data:
             return {"injectSteps": []}
 
-        should_dedupe = not payload.get("isTest") and not payload.get("skipDedupe")
-        if should_dedupe and not check_and_acquire_dedupe_lock(conversation_id):
+        # AGY PreInvocation 默认静默：仅在当前会话确有活动派单时注入一次短差量，普通主/专题/未注册会话直接静默
+        active_dispatch = find_active_dispatch(ws_root, conversation_id, env)
+        if not active_dispatch:
             return {"injectSteps": []}
 
-        templates = find_prompt_templates(ws_root)
-        active_todo = find_active_todo(ws_root, conversation_id)
+        invocation_num = (
+            payload.get("invocationNum")
+            if payload.get("invocationNum") is not None
+            else payload.get("invocation_num")
+        )
+        should_dedupe = not payload.get("isTest") and not payload.get("skipDedupe")
+        if should_dedupe:
+            fingerprint = compute_dispatch_fingerprint(ws_root, conversation_id, active_dispatch)
+            if not claim_agy_dispatch_once(fingerprint, env, invocation_num):
+                return {"injectSteps": []}
 
-        dynamic_context = {
-            "wsRoot": ws_root,
-            "invocationNum": payload.get("invocationNum") if payload.get("invocationNum") is not None else payload.get("invocation_num")
-        }
-
-        ephemeral_text = generate_injection_message(conversation_id, session_data, active_todo, templates, target_vendor, dynamic_context)
+        ephemeral_text = generate_agy_dispatch_delta(active_dispatch)
 
         return {
             "injectSteps": [

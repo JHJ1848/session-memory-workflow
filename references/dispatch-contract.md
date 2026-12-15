@@ -5,7 +5,7 @@
 ## 一、主会话定位与三核心能力（Main Session Role & Capabilities）
 
 ### 1. 角色与灵活编排
-* **控制面核心、文档主理与按需专题派单 (Control Plane, Docs Stewardship & Adaptive Delegation)**：主会话（Main Session）是需求初加工、编排分流与边界划定的中枢。**允许并且提倡主会话直接执行 `docs/`（含 `docs/MEMORY.md`、`docs/memory/*.md` 等）、`MEMORY.md`、`README.md`、`AGENTS.md`、`references/` 等文档与记忆编辑操作**，以保持全局上下文高保真度。在开发实施阶段，按任务规模与持续性选择最合适的编排方式：简单直改与单域排查可直接处理或交由 `explore` / `bugfix-dev`；并行扇出或流水线推荐 `/run-workflow`；多角色团队协作或沙箱隔离推荐 `/swarm` 或 `invoke_subagent`；**当需要长期领域沉淀、跨轮次 KV Cache 或跨宿主持久化协作时，按本契约将任务派发给长期专题会话（Topic Session，命名示例 `[01]-[xxx]`）**。
+* **控制面核心、文档主理与按需专题派单 (Control Plane, Docs Stewardship & Adaptive Delegation)**：主会话（Main Session）是需求初加工、编排分流与边界划定的中枢。**允许并且提倡主会话直接执行 `docs/`（含 `docs/MEMORY.md`、`docs/memory/*.md` 等）、`MEMORY.md`、`README.md`、`AGENTS.md`、`references/` 等文档与记忆编辑操作**，以保持全局上下文高保真度。在开发实施阶段，按任务规模与持续性选择最合适的编排方式：简单直改与单域排查可直接处理；并行扇出或流水线推荐 `/run-workflow`；多角色团队协作或沙箱隔离推荐 `/swarm` 或 `invoke_subagent`；**当需要长期领域沉淀、跨轮次 KV Cache 或跨宿主持久化协作时，按本契约将任务派发给长期专题会话（Topic Session，命名示例 `[01]-[xxx]`）**。
 * **专题会话职责协同**：长期专题会话负责所属长期领域的演进开发、自测与专题记忆沉淀，并协助局部 `docs` 文档编辑，支持人类用户直接进入专题会话交互。
 
 ### 2. 主会话核心编排与裁决能力
@@ -79,7 +79,7 @@
 * **只读任务**：`[主会话派单任务: EXPLORE (只读)] 会话专题负责人...`
 * **修改任务**：`[主会话派单任务: WORK (修改)] 会话专题负责人...`
 
-每条 `WORK` 派单正文须明确要求专题先加载并遵循本插件的 [bugfix-dev](../skills/bugfix-dev/SKILL.md)，并给出已确认的目标、Allowlist 和可观察的验收条件。宿主支持命名空间时，填写当前安装实际注册的 Skill 名，例如 Codex 中的 `task-loop:bugfix-dev` 或 `session-memory-workflow:bugfix-dev`。专题无法加载时暂停写入并回报。交付列出所用 Skill、实际改动文件和验收证据，由 Main 核对边界和结果。
+WORK 明确目标、写入白名单和验收条件，交付列出改动、证据与未验证项。
 
 ---
 
@@ -151,7 +151,7 @@ node scripts/inspect_agy_sessions.js --probe-dispatch <SESSION_ID> --auto-wake
 
 ```markdown
 [主会话派单: WORK] task-xxx: 简明任务标题
-先加载并遵循本插件的 bugfix-dev。写入限于下列 Allowlist，按验收条件复核并回报证据。
+写入限于下列 Allowlist，按验收条件复核并回报证据。
 
 【零、上下文边界重置与前序任务收敛 (Context Reset & Preceding Job Cutoff)】
 * 状态重置指令:
@@ -202,7 +202,7 @@ node scripts/inspect_agy_sessions.js --probe-dispatch <SESSION_ID> --auto-wake
     "tier_name": "Level 1 (Simple)",
     "scenario": "单点 Bugfix、单文件/文本/配置微调、只读排查、快速查询",
     "subagent_policy": "none",
-    "execution_rule": "业务代码修改以简短 WORK 消息直接派给对应专题单线程执行。消息包含 bugfix-dev、目标、Allowlist 和验收条件。主会话可直接完成只读任务及其权限内的文档维护。"
+    "execution_rule": "业务代码修改以简短 WORK 消息直接派给对应专题单线程执行。消息包含目标、Allowlist 和验收条件。主会话可直接完成只读任务及其权限内的文档维护。"
   },
   {
     "complexity": 2,

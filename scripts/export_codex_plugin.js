@@ -14,9 +14,6 @@ const SOURCE_DIRS = [
   'contracts',
   'rules',
   'skills/session-memory-workflow',
-  'skills/discuss',
-  'skills/bugfix-dev',
-  'skills/explore',
   'skills/session-gotcha-extractor',
   'skills/project-memory',
   'skills/memory-get',
@@ -76,7 +73,7 @@ const SOURCE_FILES = [
 ];
 const MANIFEST_SOURCE = '.codex-plugin/session-memory-workflow/plugin.json';
 const MARKETPLACE_SOURCE = '.codex-plugin/session-memory-workflow/marketplace.json';
-const REQUIRED_RULES = ['rules/engineering-principles.md', 'rules/task-loop-governance.md'];
+const REQUIRED_RULES = ['rules/task-loop-governance.md'];
 const REQUIRED_CONTRACTS = ['contracts/capabilities.json', 'contracts/error-codes.json'];
 const SKILL_ENTRY_BUDGET_BYTES = 2 * 1024;
 

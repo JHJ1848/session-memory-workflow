@@ -165,7 +165,7 @@ function resolveIndexedDocument(projectRoot, ownerFile, href) {
   if (href.includes('://') || href.startsWith('#')) {
     return null;
   }
-  const candidate = path.resolve(path.dirname(ownerFile), href);
+  const candidate = path.resolve(path.dirname(ownerFile), href.split('#')[0]);
   if (!isInside(projectRoot, candidate) || path.extname(candidate).toLowerCase() !== '.md' || !existingFile(candidate)) {
     return null;
   }
@@ -175,6 +175,30 @@ function resolveIndexedDocument(projectRoot, ownerFile, href) {
   } catch (error) {
     return null;
   }
+}
+
+// Older workspaces registered topics in JSON or Markdown, without managed markers.
+// Only accept direct links to local docs. Never follow external roots implicitly.
+function legacyTopics(projectRoot, memoryPath) {
+  const content = readText(memoryPath);
+  const topics = [];
+  function add(entry, owner) {
+    const file = resolveIndexedDocument(projectRoot, owner, entry.href);
+    if (file && isInside(path.join(projectRoot, 'docs'), file)) topics.push({ file, entry });
+  }
+  for (const [, label, href] of content.matchAll(/\[([^\]\n]+)\]\(([^)\n]+\.md(?:#[^)\n]*)?)\)/gi))
+    add({ label, href }, memoryPath);
+  for (const [, json] of content.matchAll(/^```json\s*\n([\s\S]*?)^```/gm)) {
+    let items;
+    try { items = JSON.parse(json); } catch { continue; }
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (typeof item?.doc_path !== 'string' || !item.doc_path.startsWith('docs/')) continue;
+      add({ href: item.doc_path, label: String(item.standard_title || item.topic_key || ''),
+        description: String(item.summary || '') }, path.join(projectRoot, 'AGENTS.md'));
+    }
+  }
+  return topics;
 }
 
 function isControlledMemoryDocument(projectRoot, memoryPath, target) {
@@ -235,7 +259,47 @@ function receiptMatchesTask(receipt, taskId) {
 }
 
 function queryTerms(options) {
-  return (options.query || '').split(',').map((term) => term.trim().toLowerCase()).filter(Boolean);
+  const terms = new Set();
+  for (const phrase of (options.query || '').toLowerCase().split(/[,，、？?\s]+/)) {
+    if (!phrase) continue;
+    terms.add(phrase);
+    if (!/[\u3400-\u9fff]/.test(phrase)) continue;
+    for (const part of phrase.split(/是否|有没有|如何|怎么|已经|需要|进行|做过|做了|做|的/)) {
+      if (part.length >= 2) terms.add(part);
+    }
+  }
+  for (const alias of (options.alias || '').split(/[,，]/)) {
+    if (alias.trim()) terms.add(alias.trim().toLowerCase());
+  }
+  return [...terms];
+}
+
+function compactResult(result, options) {
+  if (!result.documents || options.full) return result;
+  if (options.target) {
+    return { ...result, documents: result.documents.map(({ raw_content, ...doc }) => doc) };
+  }
+  const terms = queryTerms(options);
+  const documents = [];
+  for (const doc of result.documents) {
+    const lines = doc.raw_content.split(/\r?\n/);
+    const relevant = line => !terms.length || terms.some(term => line.toLowerCase().includes(term));
+    const excerpts = lines.filter(line => line.trim() && !line.startsWith('<!--') && relevant(line));
+    if (!excerpts.length && doc.matched_by.includes('base_context')) continue;
+    const summary = excerpts.slice(0, 3).map(line => {
+      const hit = terms.map(term => line.toLowerCase().indexOf(term)).find(i => i >= 0) || 0;
+      const start = Math.max(0, hit - 36);
+      return (start ? '…' : '') + line.slice(start, start + 100);
+    }).join('\n');
+    const validity = [...new Set(lines.flatMap(line => {
+      const match = line.match(/^- (?:有效性|validity):\s*(\S+)/i);
+      return match ? [match[1]] : [];
+    }))];
+    documents.push({ path: doc.path, matched_by: doc.matched_by, trust_level: doc.trust_level,
+      validity, content: wrapInjectionSandbox(summary, doc.trust_level, doc.path) });
+  }
+  return { ...result, documents, files: documents.map(doc => doc.path),
+    unresolved_terms: documents.length ? [] : terms };
 }
 
 function addTreeFeature(topic, feature, featurePath, projectRoot) {
@@ -399,7 +463,9 @@ function retrieve(projectRoot, options) {
   addCandidate(memoryPath, { label: '主记忆', description: '受控主记忆' });
 
   // 收集索引树中的候选文档
-  if (!legacyKeep) {
+  const legacy = legacyKeep && (options.target || terms.length) ? legacyTopics(projectRoot, memoryPath) : [];
+  if (!options.target) for (const {file, entry} of legacy) addCandidate(file, entry);
+  if (!legacyKeep && !options.target && terms.length > 0) {
     const mainContent = candidateMap.get(process.platform === 'win32' ? memoryPath.toLowerCase() : memoryPath).content;
     for (const topic of parseIndexEntries(mainContent, TOPICS_INDEX_START, TOPICS_INDEX_END)) {
       const topicPath = resolveIndexedDocument(projectRoot, memoryPath, topic.href);
@@ -434,7 +500,8 @@ function retrieve(projectRoot, options) {
     const target = samePath(candidate, memoryPath)
       ? assertSafeProjectFile(projectRoot, candidate, true)
       : assertSafeDocsTarget(projectRoot, candidate, true);
-    if (!samePath(target, memoryPath) && !isControlledMemoryDocument(projectRoot, memoryPath, target)) {
+    if (!samePath(target, memoryPath) && !legacy.some(item => samePath(item.file, target)) &&
+        !isControlledMemoryDocument(projectRoot, memoryPath, target)) {
       fail('get --target 只能选择主记忆或已登记索引的 docs/ 文档。');
     }
     const content = readText(target);
@@ -517,6 +584,7 @@ function retrieve(projectRoot, options) {
 }
 
 module.exports = {
+  compactResult,
   parseIndexEntries,
   retrieve,
   evaluateTwoStageMatch,

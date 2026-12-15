@@ -709,6 +709,13 @@ function processPayload(payload, env, argv) {
       return formatDeny(reason, isZcodeProtocol);
     }
 
+    if (vendor === 'antigravity') {
+      const { findActiveDispatch, READ_ONLY_TASK_TYPES } = require('./inject_session_context');
+      const dispatch = findActiveDispatch(wsRoot, conversationId, env);
+      if (dispatch && READ_ONLY_TASK_TYPES.has(String(dispatch.task_type).trim().toLowerCase()))
+        return formatDeny('只读派单禁止写入。', isZcodeProtocol);
+    }
+
     // 显式严格模式 (TASK_LOOP_STRICT_GATE=1): 恢复全量注册会话校验与主会话只读红线
     if (isStrictGate) {
       if (!conversationId) {
@@ -723,7 +730,7 @@ function processPayload(payload, env, argv) {
       if (isMain) {
         for (const item of governedTargets) {
           if (!isGovernanceOrStateFile(item.normTarget, normWsRoot)) {
-            const reason = `[task-loop PreToolUse DENY] 主会话硬性治理红线：主会话在业务代码上仅限只读探索 (Explore Only & Docs Stewardship)，允许主理 docs/、MEMORY.md、README.md 等文档资产，严禁直接修改业务代码 (${item.targetFile})！所有具体业务代码实施、功能落地与 BugFix 必须且强制要求派单至专题会话 (Topic Session) 实施，以彻底杜绝多会话并发修改导致的上下文错乱与业务冲突。请先生成派单契约并使用 send_message 派发。`;
+            const reason = `[task-loop PreToolUse DENY] 主会话硬性治理红线：严格模式禁止写业务文件。`;
             return formatDeny(reason, isZcodeProtocol);
           }
         }
@@ -737,8 +744,7 @@ function processPayload(payload, env, argv) {
       }
       for (const item of governedTargets) {
         if (!isPathAllowed(item.targetFile, strictAllowlist, wsRoot)) {
-          const mainThreadId = extractMainThreadId(sessionData, vendor) || '<main_thread_id>';
-          const reason = `[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '${item.targetFile}' 不在当前任务白名单 (Allowlist: [${strictAllowlist.join(', ')}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('${mainThreadId}', JSON.stringify({\n  "type": "ALLOWLIST_EXPANSION_REQUEST",\n  "target_files": ["${item.targetFile}"],\n  "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"\n}, null, 2))`;
+          const reason = path.basename(item.targetFile).slice(0, 64) + ' 不在当前任务白名单，扩围需确认。ALLOWLIST_EXPANSION_REQUEST';
           return formatDeny(reason, isZcodeProtocol);
         }
       }
@@ -755,8 +761,7 @@ function processPayload(payload, env, argv) {
 
     for (const item of governedTargets) {
       if (!isPathAllowed(item.targetFile, allowlist, wsRoot)) {
-        const mainThreadId = extractMainThreadId(sessionData, vendor) || '<main_thread_id>';
-        const reason = `[task-loop Allowlist Guard] 工具调用被拦截！目标文件 '${item.targetFile}' 不在当前任务白名单 (Allowlist: [${allowlist.join(', ')}]) 范围内，严禁越界修改！若确需修改此文件，必须向主治理中枢发起标准化白名单扩展申请 (ALLOWLIST_EXPANSION_REQUEST)：\nsend_message('${mainThreadId}', JSON.stringify({\n  "type": "ALLOWLIST_EXPANSION_REQUEST",\n  "target_files": ["${item.targetFile}"],\n  "reason": "<请在此详细阐述需要修改该文件的理由与影响分析>"\n}, null, 2))`;
+        const reason = path.basename(item.targetFile).slice(0, 64) + ' 不在当前任务白名单，扩围需确认。ALLOWLIST_EXPANSION_REQUEST';
         return formatDeny(reason, isZcodeProtocol);
       }
     }

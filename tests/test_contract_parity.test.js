@@ -415,14 +415,10 @@ function runParityTests() {
 
       const nodeInjectJson = JSON.parse(nodeInject.stdout);
       const pyInjectJson = JSON.parse(pyInject.stdout);
-      assert.ok(Array.isArray(nodeInjectJson.injectSteps) && nodeInjectJson.injectSteps.length > 0);
-      assert.ok(Array.isArray(pyInjectJson.injectSteps) && pyInjectJson.injectSteps.length > 0);
-      assert.strictEqual(
-        nodeInjectJson.injectSteps[0].ephemeralMessage,
-        pyInjectJson.injectSteps[0].ephemeralMessage,
-        `inject_session_context parity mismatch for ${convId}`
-      );
-      assert.ok(nodeInjectJson.injectSteps[0].ephemeralMessage.includes('[Plugin: session-memory-workflow | 会话上下文感知]'));
+      assert.deepStrictEqual(nodeInjectJson, pyInjectJson);
+      if (convId === 'hook-topic-uuid-5678') {
+        assert.ok(nodeInjectJson.injectSteps[0].ephemeralMessage.includes('确认后归档'));
+      } else assert.deepStrictEqual(nodeInjectJson.injectSteps, []);
     }
 
     // 4. Parity Check: find_project_sessions Output Structure

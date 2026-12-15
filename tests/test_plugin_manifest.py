@@ -3,7 +3,7 @@ import re
 import json
 import unittest
 
-RELEASE_VERSION = "1.7.0-rc.1"
+RELEASE_VERSION = "1.7.0-rc.2"
 
 class TestPluginManifest(unittest.TestCase):
     def setUp(self):
@@ -90,9 +90,6 @@ class TestPluginManifest(unittest.TestCase):
             "session-init",
             "new-session",
             "rebuild-session",
-            "discuss",
-            "explore",
-            "bugfix-dev",
             "project-memory",
             "memory-get",
             "memory-put",
@@ -104,7 +101,7 @@ class TestPluginManifest(unittest.TestCase):
         self.assertEqual(
             plugin_data["capabilities"]["skills"],
             [f"skills/{name}" for name in expected_skills],
-            "plugin.json capabilities.skills must declare the exact 15 integrated skills",
+            "plugin.json capabilities.skills must declare the exact 12 integrated skills",
         )
         for skill_name in expected_skills:
             skill_path = os.path.join(self.root_dir, "skills", skill_name, "SKILL.md")

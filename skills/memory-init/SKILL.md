@@ -6,6 +6,8 @@ description: "[session-memory-workflow] 用户明确要求初始化、迁移或�
 
 # 记忆初始化与建档
 
+先确定工作区根的唯一主入口。主记忆写当前状态、关键约束、子项目导航和待办，已有前后端记忆沿相对链接复用。专题建档后按证据填写当前契约、数据流与表关系、代码入口和已知缺口。未核实处写待确认。
+
 脚本为 `skills/project-memory/scripts/project-memory.js`。每次显式传 `--project-root <目标项目根>`，先执行 `inspect` 核对状态，再执行获授权的 `init`。
 
 - 出现 `requires_memory_mode` 时请用户确认。用 `--mode migrate` 迁移，`--mode keep` 保留旧正文，或在明确授权后用 `--mode reset --confirm-reset` 重置。迁移和重置会先备份。旧框架可通过 `get --mode keep` 只读检索。

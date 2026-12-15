@@ -1,0 +1,32 @@
+{
+  "bugfix": [
+    "7b110ac5415e8aec253b2c894369937fb375cbcf7d5f53562e41a708a01c03a7",
+    "b79c130753e3a493e9399cb1b5ea4f449d8ffbfa00ebe0561162708a4464d4db"
+  ],
+  "dev": [
+    "b4afebedb56bd0a185b873e7357b71bfc14753db00919a79cd1699c64dce0981"
+  ],
+  "explore": [
+    "9a102b02e5f27f6f431cb4d98315076ffc7c590782fbd06da458b90c7e64a85f"
+  ],
+  "memory-get": [
+    "ff8bb0a2b45c76b6c11540c4cebe9131a1b327d3f806c8576734d6dac0c8d89a"
+  ],
+  "memory-put": [
+    "e5c7ff6c44f515603f26e07d6219352d68df2ce78d113311e76bfd0cc230d709"
+  ],
+  "project-memory": [
+    "37e0930de0e7720a765aebd873599d52e852c62b860a870fab5dc066047ce4b8",
+    "3440c4de4ada17e0bf9d2222a61c3e7bda56be836472170902bd280619678a9b"
+  ],
+  "session-gotcha-extractor": [
+    "e57ad76eda4985959c7e77f1da08d909b73ecdb5777f45d2cf78f0c7932476a1"
+  ],
+  "workflow": [
+    "30e2c81d177b1c6affba3b47120e6590f10ff99b15a4206b9dc6894b4d3a3508"
+  ],
+  "create-task": [],
+  "task-loop": [],
+  "bugfix-dev": [],
+  "discuss": []
+}

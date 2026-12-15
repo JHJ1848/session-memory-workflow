@@ -1,6 +1,6 @@
 {
   "name": "session-memory-workflow",
-  "version": "1.7.0-rc.1",
+  "version": "1.7.0-rc.2",
   "description": "Session Memory Workflow (SMW) Cross-Agent Plugin: Topic session routing, project memory, surgical allowlist enforcement, and lifecycle orchestration",
   "author": {
     "name": "JHJ1848"

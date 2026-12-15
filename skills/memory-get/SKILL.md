@@ -6,10 +6,10 @@ description: "[session-memory-workflow] 只读获取任务所需的项目规则�
 
 # 读取项目记忆
 
-先读项目规则与 `docs/MEMORY.md` 的匹配项。按需追到专题、API 或变更记录。保留来源，区分已确认事实与推测。
+从工作区根的项目规则和 `docs/MEMORY.md` 进入，按链接读对应专题正文，先回答现状、约束和待办。前后端独立记忆沿原链接按需查阅。仅核实证据、历史取舍或接口细节时追到明细。遇到冲突标出来源和待核实项。
 
 ```text
 node <PLUGIN_ROOT>/skills/project-memory/scripts/project-memory.js get --project-root <项目根> --query <关键词> --task <任务ID>
 ```
 
-指定文档用 `--target`，需要结构时用 `--tree`。旧记忆经确认保留时用 `--mode keep` 只读查询。返回 `not_ready` 时报告缺口，初始化或迁移走 `memory-init`。按需读[检索契约](references/framework-and-retrieval.md)。
+默认返回带来源的短摘要，未命中时换关键词或加 `--alias 别名`，按需用 `--full` 查看原始结果。已知专题时优先用 `get --target docs/memory/<专题>.md` 同时读主记忆和专题，跳过变更明细全文扫描。需要结构时用 `--tree`。旧记忆经确认保留时用 `--mode keep` 只读查询。返回 `not_ready` 时报告缺口，初始化或迁移走 `memory-init`。按需读[检索契约](references/framework-and-retrieval.md)。
