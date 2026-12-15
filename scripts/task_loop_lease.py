@@ -46,7 +46,7 @@ if str(_CURRENT_DIR) not in sys.path:
 
 from task_loop_state import atomic_write_json, normalize_vendor
 
-DEFAULT_LEASE_FILE = _CURRENT_DIR.parent / ".agents" / "task-loop" / "lease.json"
+DEFAULT_LEASE_FILE = Path.cwd() / ".agents" / "session-memory-workflow" / "lease.json"
 DEFAULT_TTL_MS = 5 * 60 * 1000  # 5 分钟
 DEFAULT_LOCK_TIMEOUT_S = 10.0
 STALE_LOCK_THRESHOLD_S = 10.0

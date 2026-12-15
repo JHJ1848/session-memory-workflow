@@ -26,6 +26,8 @@ function main() {
   };
 
   const wsRoot = path.resolve(opt('--workspace') || process.cwd());
+  const directory = require('./state_directory').prepare(wsRoot, args[0] === 'migrate');
+  if (directory.message) console.warn(directory.message);
   const stateDir = store.resolveStateDir(wsRoot);
   const sessionsFile = path.join(stateDir, 'sessions.json');
   const topicsFile = path.join(stateDir, 'topics.json');

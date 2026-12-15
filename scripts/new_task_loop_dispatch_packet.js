@@ -19,8 +19,8 @@ function normalizeComplexity(val) {
 function createDispatchPacket(projectRoot, runId, targetThreadId) {
   const root = path.resolve(projectRoot);
   let runtime = path.join(root, '.agents', 'session-memory-workflow');
-  if (!fs.existsSync(runtime)) {
-    runtime = path.join(root, '.agents', 'task-loop');
+  if (fs.existsSync(path.join(root, '.agents', 'task-loop'))) {
+    console.warn(require('./state_directory').prepare(root, true).message);
   }
   if (!fs.existsSync(runtime)) {
     runtime = path.join(root, '.codex', 'task-loop');

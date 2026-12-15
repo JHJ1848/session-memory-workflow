@@ -22,8 +22,11 @@ from release_task_loop_lease import release_lease
 def test_complexity_dispatch():
     temp_dir = tempfile.mkdtemp(prefix="test_dispatch_")
     try:
-        runtime = Path(temp_dir) / ".agents" / "task-loop"
-        init_state(str(runtime))
+        runtime = Path(temp_dir) / ".agents" / "session-memory-workflow"
+        old = runtime.parent / "task-loop"
+        init = init_state(str(old))
+        assert Path(init["root"]) == runtime
+        assert not old.exists()
 
         todo_file = runtime / "todo.json"
         sessions_file = runtime / "sessions.json"

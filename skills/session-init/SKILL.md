@@ -5,6 +5,8 @@ description: "[session-memory-workflow] 预览、初始化或修复当前宿主�
 
 # 会话初始化
 
+向用户展示预览返回的目录提醒。正式初始化统一使用 `.agents/session-memory-workflow/`，旧目录迁移、双目录合并、无目录新建。报告备份与冲突，旧目录不再作为写入目标。
+
 1. 核对目标项目与记忆状态。新项目先用 [memory-init](../memory-init/SKILL.md)，已有项目沿用 `module_key` 和相对 `memory_doc`。
 2. 运行只读预览，核对建议 Main、已有绑定与缺失专题。按需加 `--vendor`、`--current-session` 或 `--main-session`。Codex 先确定项目显示名，预览和正式初始化均传 `--project-name "<项目显示名>"`。
 

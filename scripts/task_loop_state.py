@@ -31,12 +31,37 @@ import random
 import re
 import time
 import uuid
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 5
 STATE_DIR_NAME = "session-memory-workflow"
 LEGACY_STATE_DIR_NAME = "task-loop"
+
+
+def prepare_state_dir(ws_root, apply=False):
+    """Use the shared migration engine only when directory work is needed."""
+    root = Path(ws_root).absolute()
+    agents = root / ".agents"
+    primary = agents / STATE_DIR_NAME
+    legacy = agents / LEGACY_STATE_DIR_NAME
+    for directory in (agents, primary, legacy):
+        if directory.is_symlink() or getattr(directory, "is_junction", lambda: False)():
+            raise ValueError(f"拒绝使用状态目录链接：{directory}")
+        if directory.exists() and not directory.is_dir():
+            raise ValueError(f"状态路径不是目录：{directory}")
+    if not legacy.exists():
+        if primary.exists():
+            return {"action": "ready", "message": ""}
+        if apply:
+            primary.mkdir(parents=True, exist_ok=True)
+        return {"action": "create", "applied": apply,
+                "message": ("已新建" if apply else "需要新建") + " .agents/session-memory-workflow/"}
+    command = ["node", str(Path(__file__).with_name("state_directory.js")), str(root)]
+    if apply:
+        command.append("--apply")
+    return json.loads(subprocess.check_output(command, encoding="utf-8"))
 
 
 def resolve_state_dir(ws_root=None, prefer_new=False):
@@ -175,10 +200,8 @@ def find_registered_vendor_by_session_id(session_id, project_root=None):
     if not session_id:
         return None
     root = Path(project_root) if project_root else Path(__file__).resolve().parent.parent
-    candidates = [
-        root / ".agents" / "task-loop" / "sessions.json",
-        root / ".agents" / "task-loop" / "topics.json",
-    ]
+    directory = Path(resolve_state_dir(root))
+    candidates = [directory / "sessions.json", directory / "topics.json"]
     for c in candidates:
         raw = read_json(c)
         if not isinstance(raw, dict):

@@ -88,7 +88,13 @@ function initState({
   scanSessions = true,
   clearMain = false
 } = {}) {
-  const root = path.resolve(rootPathStr);
+  let root = rootPathStr === '.agents/session-memory-workflow'
+    ? path.resolve(projectRootStr, rootPathStr) : path.resolve(rootPathStr);
+  let directory;
+  if (path.basename(path.dirname(root)) === '.agents' && ['task-loop', 'session-memory-workflow'].includes(path.basename(root))) {
+    directory = require('./state_directory').prepare(path.dirname(path.dirname(root)), true);
+    root = path.join(path.dirname(root), 'session-memory-workflow');
+  }
   if (!fs.existsSync(root)) {
     fs.mkdirSync(root, { recursive: true });
   }
@@ -96,9 +102,7 @@ function initState({
   const sessionsFile = path.join(root, 'sessions.json');
   let existingSessionsData = {};
   if (fs.existsSync(sessionsFile)) {
-    try {
-      existingSessionsData = JSON.parse(fs.readFileSync(sessionsFile, 'utf8'));
-    } catch (e) {}
+    existingSessionsData = JSON.parse(fs.readFileSync(sessionsFile, 'utf8'));
   }
 
   if (clearMain) {
@@ -134,7 +138,9 @@ function initState({
     modules: existingSessionsData.modules || {}
   };
 
-  fs.writeFileSync(sessionsFile, JSON.stringify(sessionsContent, null, 2), 'utf8');
+  if (!existingSessionsData.vendors) {
+    fs.writeFileSync(sessionsFile, JSON.stringify({...existingSessionsData, ...sessionsContent}, null, 2), 'utf8');
+  }
 
   const filesToCreate = {
     'todo.json': {
@@ -173,6 +179,7 @@ function initState({
 
   return {
     action: 'INITIALIZED',
+    state_directory: directory,
     root: root.replace(/\\/g, '/'),
     main_thread_id: mainThreadId,
     active_vendor: activeVendor,

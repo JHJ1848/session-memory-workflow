@@ -617,10 +617,9 @@ function loadSessionsState(wsRoot, vendorOverride = null) {
  */
 function saveSessionsState(state, wsRoot, vendorOverride = null) {
   // Schema v4: 只写当前宿主厂商分区 (读-改-写), 其余厂商分区零接触, 结构上杜绝跨厂商覆写
+  const directory = require('./state_directory').prepare(wsRoot, true);
+  if (directory.message) console.warn(directory.message);
   const taskLoopDir = stateStore.resolveStateDir(wsRoot);
-  if (!fs.existsSync(taskLoopDir)) {
-    fs.mkdirSync(taskLoopDir, { recursive: true });
-  }
 
   const vendor = detectTopicVendor(process.env, vendorOverride || state.vendor) || 'antigravity';
   const sessionsPath = path.join(taskLoopDir, 'sessions.json');

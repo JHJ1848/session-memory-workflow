@@ -32,6 +32,9 @@ def main(argv=None):
         return None
 
     ws_root = Path(opt("--workspace") or os.getcwd()).resolve()
+    directory = store.prepare_state_dir(ws_root, bool(args and args[0] == "migrate"))
+    if directory["message"]:
+        print(directory["message"], file=sys.stderr)
     state_dir = Path(store.resolve_state_dir(str(ws_root)))
     sessions_file = str(state_dir / "sessions.json")
     topics_file = str(state_dir / "topics.json")

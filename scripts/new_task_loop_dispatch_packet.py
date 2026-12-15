@@ -13,6 +13,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from acquire_task_loop_lease import acquire_lease
+from task_loop_state import prepare_state_dir
 
 
 def normalize_complexity(val) -> int:
@@ -31,8 +32,8 @@ def create_dispatch_packet(project_root: str, run_id: str, target_thread_id: str
     root = Path(project_root).resolve()
     
     runtime = root / ".agents" / "session-memory-workflow"
-    if not runtime.is_dir():
-        runtime = root / ".agents" / "task-loop"
+    if (root / ".agents" / "task-loop").exists():
+        print(prepare_state_dir(root, True)["message"], file=sys.stderr)
     if not runtime.is_dir():
         runtime = root / ".codex" / "task-loop"
 

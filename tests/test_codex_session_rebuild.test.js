@@ -329,13 +329,17 @@ test('Codex Main title is consistent in JS and Python initialization', t => {
   const result = initTaskLoop({ wsRoot: f.root, dryRun: true, vendor: 'codex', currentSessionId: OLD, projectName: '显示名称' });
   assert.equal(result.main_title, '[Main] 显示名称');
   assert.equal(result.topic_mapping_suggestions.find(item => item.suggested_module_key === 'main').suggested_topic_name, result.main_title);
+  assert.equal(result.state_directory.action, 'migrate');
+  assert.ok(fs.existsSync(f.sessions));
   initTaskLoop({ wsRoot: f.root, dryRun: false, vendor: 'codex', currentSessionId: OLD, projectName: '显示名称' });
-  assert.equal(read(f.sessions).vendors.codex.modules.main.title, result.main_title);
+  const migrated = path.join(f.root, '.agents/session-memory-workflow/sessions.json');
+  assert.ok(!fs.existsSync(f.sessions));
+  assert.equal(read(migrated).vendors.codex.modules.main.title, result.main_title);
   const python = spawnSync('python', ['-B', '-c',
     "import sys,json; from scripts.init_task_loop import init_task_loop; r=init_task_loop({'ws_root':sys.argv[1],'dry_run':False,'vendor':'codex','current_session':sys.argv[2],'project_name':'显示名称'}); print(json.dumps(r['main_title']))",
     f.root, OLD], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
   assert.equal(python.status, 0, python.stderr);
   assert.equal(JSON.parse(python.stdout), result.main_title);
-  assert.equal(read(f.sessions).vendors.codex.modules.main.title, result.main_title);
+  assert.equal(read(migrated).vendors.codex.modules.main.title, result.main_title);
   assert.equal(initTaskLoop({ wsRoot: f.root, dryRun: true, vendor: 'codex', currentSessionId: OLD }).main_title, result.main_title);
 });

@@ -6,6 +6,8 @@ description: "[session-memory-workflow] 查找项目记忆入口、存放路径�
 
 # 项目记忆
 
+发现 `state_directory.message` 时告知用户。只读时仅提示，正式初始化统一迁移、合并或新建 `.agents/session-memory-workflow/`。单独整理目录用 `node <插件根>/scripts/state_directory.js <项目根> --apply`，无需新建会话。
+
 用户要求检查记忆质量时运行 `node <PLUGIN_ROOT>/skills/project-memory/scripts/project-memory.js inspect --project-root <根> --review`。只读定位到期、待核实和替代链接异常的场景。按文件与行号核对证据，不据此自动改写或逐条追问。
 
 - 初始化或建档用 [memory-init](../memory-init/SKILL.md)，读取用 [memory-get](../memory-get/SKILL.md)，获授权后归档用 [memory-put](../memory-put/SKILL.md)。

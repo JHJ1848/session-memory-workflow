@@ -618,8 +618,10 @@ def load_sessions_state(ws_root, vendor_override=None):
 
 def save_sessions_state(state, ws_root, vendor_override=None):
     # Schema v4: 只写当前宿主厂商分区 (读-改-写), 其余厂商分区零接触, 结构上杜绝跨厂商覆写
+    directory = state_store.prepare_state_dir(ws_root, True)
+    if directory["message"]:
+        print(directory["message"], file=sys.stderr)
     task_loop_dir = state_store.resolve_state_dir(ws_root)
-    os.makedirs(task_loop_dir, exist_ok=True)
 
     vendor = detect_topic_vendor(os.environ, vendor_override or state.get("vendor")) or "antigravity"
     sessions_path = os.path.join(task_loop_dir, "sessions.json")

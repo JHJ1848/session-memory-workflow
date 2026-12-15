@@ -11,7 +11,7 @@ const { preflight } = require('./test_task_loop_preflight');
 
 function invokeTick(projectRoot = '.') {
   const root = path.resolve(projectRoot);
-  let runtime = path.join(root, '.agents', 'task-loop');
+  let runtime = require('./task_loop_state').resolveStateDir(root);
   if (!fs.existsSync(runtime)) {
     runtime = path.join(root, '.codex', 'task-loop');
   }

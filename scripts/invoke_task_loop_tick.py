@@ -13,11 +13,12 @@ from datetime import datetime, timezone
 
 from reconcile_task_loop_topics import reconcile_topics
 from test_task_loop_preflight import preflight
+from task_loop_state import resolve_state_dir
 
 
 def invoke_tick(project_root: str = ".") -> dict:
     root = Path(project_root).resolve()
-    runtime = root / ".agents" / "task-loop"
+    runtime = Path(resolve_state_dir(root))
     if not runtime.is_dir():
         runtime = root / ".codex" / "task-loop"
 

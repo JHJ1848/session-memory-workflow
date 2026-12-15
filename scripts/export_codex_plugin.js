@@ -26,6 +26,7 @@ const SOURCE_DIRS = [
   'skills/session-control',
 ];
 const SOURCE_FILES = [
+  'scripts/state_directory.js',
   'references/gotchas.md',
   'references/dispatch-contract.md',
   'references/sdk/README.md',

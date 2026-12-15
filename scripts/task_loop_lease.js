@@ -34,7 +34,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { atomicWriteJson, readJson, normalizeVendor } = require('./task_loop_state');
 
-const DEFAULT_LEASE_FILE = path.resolve(__dirname, '..', '.agents', 'task-loop', 'lease.json');
+const DEFAULT_LEASE_FILE = path.resolve(process.cwd(), '.agents', 'session-memory-workflow', 'lease.json');
 const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 分钟
 const DEFAULT_LOCK_TIMEOUT_MS = 10000; // 10 秒
 const STALE_LOCK_THRESHOLD_MS = 10000; // 10 秒视为失效僵死锁

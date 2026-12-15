@@ -104,6 +104,11 @@ function run(argv, { compact = false } = {}) {
     default:
       fail('用法：project-memory.js <inspect|init|provision|policy|get|outline|temp|draft|path|put|rotate|cleanup> [--project-root <路径>]');
   }
+  if (['inspect', 'get', 'init'].includes(command)) {
+    const apply = command === 'init' && ['initialized', 'already_initialized', 'repaired_links'].includes(result.status);
+    const directory = require('../../../../scripts/state_directory').prepare(projectRoot, apply);
+    if (directory.message) result.state_directory = directory;
+  }
   return result;
 }
 

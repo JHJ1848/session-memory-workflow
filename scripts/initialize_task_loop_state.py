@@ -27,6 +27,7 @@ if str(script_dir) not in sys.path:
     sys.path.insert(0, str(script_dir))
 
 from find_project_sessions import find_sessions
+from task_loop_state import prepare_state_dir
 
 
 def generate_standard_title(session: Dict[str, Any]) -> str:
@@ -82,17 +83,20 @@ def init_state(
     scan_sessions: bool = True,
     clear_main: bool = False
 ) -> dict:
-    root = Path(root_path_str).resolve()
+    root = Path(root_path_str).absolute()
+    if root_path_str == ".agents/session-memory-workflow":
+        root = (Path(project_root_str) / root_path_str).absolute()
+    directory = None
+    if root.parent.name == ".agents" and root.name in ("task-loop", "session-memory-workflow"):
+        directory = prepare_state_dir(root.parent.parent, True)
+        root = root.parent / "session-memory-workflow"
     root.mkdir(parents=True, exist_ok=True)
     
     sessions_file = root / "sessions.json"
     existing_sessions_data = {}
     if sessions_file.is_file():
-        try:
-            with open(sessions_file, "r", encoding="utf-8") as f:
-                existing_sessions_data = json.load(f)
-        except Exception:
-            existing_sessions_data = {}
+        with open(sessions_file, "r", encoding="utf-8") as f:
+            existing_sessions_data = json.load(f)
 
     if clear_main:
         main_thread_id = None
@@ -127,8 +131,9 @@ def init_state(
     }
 
     # Write sessions.json
-    with open(sessions_file, "w", encoding="utf-8") as f:
-        json.dump(sessions_content, f, ensure_ascii=False, indent=2)
+    if "vendors" not in existing_sessions_data:
+        with open(sessions_file, "w", encoding="utf-8") as f:
+            json.dump({**existing_sessions_data, **sessions_content}, f, ensure_ascii=False, indent=2)
 
     # Initialize other runtime files
     files_to_create = {
@@ -166,6 +171,7 @@ def init_state(
 
     return {
         "action": "INITIALIZED",
+        "state_directory": directory,
         "root": str(root).replace("\\", "/"),
         "main_thread_id": main_thread_id,
         "active_vendor": active_vendor,

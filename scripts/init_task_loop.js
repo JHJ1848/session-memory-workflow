@@ -740,6 +740,7 @@ function initTaskLoop(options = {}) {
   const targetVendor = stateStore.normalizeVendor(options.vendor) || detectCurrentVendor(options.env, options.currentSession || options.currentSessionId) || 'antigravity';
   options.vendor = targetVendor;
 
+  const directory = require('./state_directory').prepare(wsRoot, !dryRun);
   const taskLoopDir = stateStore.resolveStateDir(wsRoot);
   const sessionsPath = path.join(taskLoopDir, 'sessions.json');
   const topicsPath = path.join(taskLoopDir, 'topics.json');
@@ -753,6 +754,7 @@ function initTaskLoop(options = {}) {
   const result = {
     workspace_root: normalizePath(wsRoot),
     storage_directory: normalizePath(taskLoopDir),
+    state_directory: directory,
     storage_files: {
       sessions_json: normalizePath(sessionsPath),
       sessions_vendor_json: normalizePath(vendorSpecificFile),
@@ -1181,6 +1183,7 @@ function main() {
   console.log('================================================================================');
   console.log(`工作区根路径: ${res.workspace_root}`);
   console.log(`状态机存储目录: ${res.storage_directory}`);
+  if (res.state_directory.message) console.log(res.state_directory.message);
   console.log(`核心配置文件: ${res.storage_files.sessions_json}`);
   console.log(`已发现已有历史会话数量: ${res.discovered_sessions_count}`);
   console.log(`现有受控记忆文档数量: ${res.existing_memory_docs_count}`);

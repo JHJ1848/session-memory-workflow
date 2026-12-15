@@ -141,10 +141,8 @@ function normalizeVendor(name) {
 function findRegisteredVendorBySessionId(sessionId, projectRoot) {
   if (!sessionId) return null;
   const root = projectRoot || path.join(__dirname, '..');
-  const candidates = [
-    path.join(root, '.agents', 'task-loop', 'sessions.json'),
-    path.join(root, '.agents', 'task-loop', 'topics.json')
-  ];
+  const directory = resolveStateDir(root);
+  const candidates = ['sessions.json', 'topics.json'].map(file => path.join(directory, file));
   for (const file of candidates) {
     const raw = readJson(file);
     if (!raw || !raw.vendors || typeof raw.vendors !== 'object') continue;

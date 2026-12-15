@@ -16,8 +16,11 @@ const { releaseLease } = require('../scripts/release_task_loop_lease');
 function testComplexityDispatch() {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'test_dispatch_js_'));
   try {
-    const runtime = path.join(tempDir, '.agents', 'task-loop');
-    initState({ rootPathStr: runtime, scanSessions: false });
+    const runtime = path.join(tempDir, '.agents', 'session-memory-workflow');
+    const old = path.join(tempDir, '.agents', 'task-loop');
+    const init = initState({ rootPathStr: old, scanSessions: false });
+    assert.equal(path.resolve(init.root), runtime);
+    assert.ok(!fs.existsSync(old));
 
     const todoFile = path.join(runtime, 'todo.json');
     const sessionsFile = path.join(runtime, 'sessions.json');

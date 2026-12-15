@@ -706,6 +706,7 @@ def init_task_loop(options=None):
     target_vendor = state_store.normalize_vendor(options.get("vendor")) or detect_current_vendor(options.get("env"), options.get("current_session") or options.get("currentSession")) or "antigravity"
     options["vendor"] = target_vendor
 
+    directory = state_store.prepare_state_dir(ws_root, not dry_run)
     task_loop_dir = state_store.resolve_state_dir(ws_root)
     sessions_path = os.path.join(task_loop_dir, "sessions.json")
     topics_path = os.path.join(task_loop_dir, "topics.json")
@@ -718,6 +719,7 @@ def init_task_loop(options=None):
     result = {
         "workspace_root": normalize_path(ws_root),
         "storage_directory": normalize_path(task_loop_dir),
+        "state_directory": directory,
         "storage_files": {
             "sessions_json": normalize_path(sessions_path),
             "sessions_vendor_json": normalize_path(vendor_specific_file),
@@ -1145,6 +1147,8 @@ def main():
     print("================================================================================")
     print(f"工作区根路径: {res['workspace_root']}")
     print(f"状态机存储目录: {res['storage_directory']}")
+    if res["state_directory"]["message"]:
+        print(res["state_directory"]["message"])
     print(f"核心配置文件: {res['storage_files']['sessions_json']}")
     print(f"已发现已有历史会话数量: {res['discovered_sessions_count']}")
     if res.get("chosen_main_session_id"):
