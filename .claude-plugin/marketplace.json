@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Session Memory Workflow (SMW) Cross-Agent Plugin for Claude Code, Antigravity, ZCode, and Codex",
-    "version": "1.7.0-rc.4"
+    "version": "1.8.0"
   },
   "plugins": [
     {

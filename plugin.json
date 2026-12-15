@@ -1,6 +1,6 @@
 {
   "name": "session-memory-workflow",
-  "version": "1.7.0-rc.4",
+  "version": "1.8.0",
   "description": "Session Memory Workflow (SMW) Cross-Agent Plugin for Antigravity, Codex, ZCode, and Claude Code",
   "author": "Antigravity Team",
   "capabilities": {
