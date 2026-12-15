@@ -42,13 +42,13 @@ function parseArgs(argv) {
   return { command, subcommand, options };
 }
 
-function run(argv) {
+function run(argv, { compact = false } = {}) {
   const { command, subcommand, options } = parseArgs(argv);
   const projectRoot = resolveProjectRoot(options.project || options['project-root']);
   let result;
   switch (command) {
     case 'inspect':
-      result = inspect(projectRoot);
+      result = inspect(projectRoot, options);
       break;
     case 'init':
       result = initialize(projectRoot, options);
@@ -72,7 +72,7 @@ function run(argv) {
       break;
     }
     case 'get':
-      result = retrieve(projectRoot, options);
+      result = retrieve(projectRoot, options, compact && !options.full);
       break;
     case 'provision':
       result = provisionTopic(projectRoot, options);

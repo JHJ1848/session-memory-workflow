@@ -40,14 +40,14 @@ const {
   replaceMarkerBlock,
   parseMarkerFields,
 } = require('./framework');
-const { parseIndexEntries } = require('./retrieval');
+const { parseIndexEntries, resolveIndexedDocument } = require('./retrieval');
 const { safeTaskId, taskDirectory, taskPathForManagedFile, readTaskManifest, readTaskPath, refreshTaskManifest } = require('./tasks');
 const { assertNoSecrets } = require('./secret-inspection');
 const { parseHeadings } = require('./markdown-outline');
 
 function ensureTopicStructure(content, topicName) {
-  const base = content || [`# 专题受控记忆: ${topicName}`, '', '## 当前业务契约', '',
-    '## 数据流与表关系', '', '## 代码入口', '', '## 已知缺口与待验收', ''].join('\n');
+  const base = content || [`# 专题受控记忆: ${topicName}`, '', '## 目标与适用范围', '',
+    '## 当前约定与决策依据', '', '## 关键流程与资料入口', '', '## 已知缺口与待验收', ''].join('\n');
   let result = base;
   if (markerBody(result, FEATURES_INDEX_START, FEATURES_INDEX_END) === null) {
     const suffix = result.length === 0 ? '' : (result.endsWith('\n') ? '\n' : '\n\n');
@@ -215,7 +215,7 @@ function scenePayload(scene) {
   // Compare authored content, not task IDs, timestamps or generated evidence paths.
   const [meta, ...body] = scene.replace(/\r\n/g, '\n').trim().split('\n#### 一、问题/需求');
   const fields = meta.split('\n').filter(line =>
-    /^- (摘要|有效性|信任级别|替代关系|关联记录|关联API|依赖记录|复核日期):/.test(line));
+    /^- (摘要|有效性|信任级别|替代关系|关联记录|关联API|依赖记录|最近核验|复核日期):/.test(line));
   return [...fields, ...body].join('\n').replace(/^-[ ]排查路径: .*\n\n/gm, '').trim();
 }
 
@@ -380,7 +380,8 @@ function controlledDate(value, label) {
   if (!value) {
     return '未注明';
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+  const date = new Date(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
     fail(`${label} 必须使用 YYYY-MM-DD。`);
   }
   return value;
@@ -444,6 +445,13 @@ function pathMemoryInfo(pathRecord) {
   return { summary, keywords, facts: `- 排查路径: ${summary}` };
 }
 
+const DECISION_FIELDS = [
+  ['decision', '处理与决策'],
+  ['rationale', '决策依据'],
+  ['alternatives', '备选与取舍'],
+  ['follow-up', '后续与复核条件'],
+];
+
 function formalTextFields(options) {
   return [
     { label: '标题', value: options.title },
@@ -451,7 +459,7 @@ function formalTextFields(options) {
     { label: '价值评估说明', value: options.assessment },
     { label: '问题/需求', value: options.problem || options.goal },
     { label: '原因分析与已证实事实', value: options.facts },
-    { label: '处理与决策', value: options.decision },
+    ...DECISION_FIELDS.map(([key, label]) => ({ label, value: options[key] })),
     { label: '测试结果', value: options.result },
     { label: '备注/边界/未知', value: options.notes || options.note || options.boundary || options.gotcha },
   ];
@@ -461,7 +469,10 @@ function formalTextFields(options) {
  * 生成符合规范的标准四段式场景记录
  */
 function sceneRecord(projectRoot, target, options, title, summary, assessment, sourceFiles, pathInfo, changeRecord) {
-  const validity = options.validity || 'active';
+  const validity = options.validity || (options['superseded-by'] ? 'superseded' : 'active');
+  if (validity === 'active' && options['superseded-by']) {
+    fail('已有替代记录，不能同时标为 active。');
+  }
   if (!VALIDITY_VALUES.has(validity)) {
     fail('--validity 只能是 active、superseded、historical 或 needs-review。');
   }
@@ -473,9 +484,12 @@ function sceneRecord(projectRoot, target, options, title, summary, assessment, s
   const facts = controlledField(options.facts, '原因待确认。');
   const factsWithPath = pathInfo.facts ? `${facts}\n\n${pathInfo.facts}` : facts;
   const result = controlledField(options.result, '未提供测试结果。');
-  const decision = controlledField(options.decision, '');
+  const decisions = DECISION_FIELDS.map(([key, label]) => {
+    const value = controlledField(options[key], '');
+    return value && label + '：' + value;
+  });
   const remarks = controlledField(options.notes || options.note || options.boundary || options.gotcha, '');
-  const notes = [decision && '处理与决策：' + decision, remarks].filter(Boolean).join('\n\n') || '无。';
+  const notes = [...decisions, remarks].filter(Boolean).join('\n\n') || '无。';
   const confirmationType = options.confirmation_type || (options.receipt ? 'verified_receipt' : (options.confirmed ? 'legacy_flag' : 'legacy_flag'));
   let authorization = '';
   if (confirmationType === 'verified_receipt') {
@@ -551,8 +565,8 @@ function checkIntegrity(projectRoot) {
   // 检查专题索引链接
   const topics = parseIndexEntries(memoryContent, TOPICS_INDEX_START, TOPICS_INDEX_END);
   for (const topic of topics) {
-    const topicFile = path.resolve(path.dirname(memoryPath), topic.href);
-    if (!existingFile(topicFile)) {
+    const topicFile = resolveIndexedDocument(projectRoot, memoryPath, topic.href);
+    if (!topicFile) {
       errors.push(`主记忆引用的专题文件不存在：${topic.label} -> ${topic.href}`);
     } else {
       checkedFilesCount += 1;
@@ -560,8 +574,7 @@ function checkIntegrity(projectRoot) {
       // 检查专题内的 change 索引
       const topicChanges = parseIndexEntries(topicContent, CHANGE_INDEX_START, CHANGE_INDEX_END);
       for (const change of topicChanges) {
-        const changeFile = path.resolve(path.dirname(topicFile), change.href);
-        if (!existingFile(changeFile)) {
+        if (!resolveIndexedDocument(projectRoot, topicFile, change.href)) {
           errors.push(`专题 ${topic.label} 引用的变更记录不存在：${change.label} -> ${change.href}`);
         }
       }
@@ -571,8 +584,7 @@ function checkIntegrity(projectRoot) {
   // 检查全局变更索引链接
   const globalChanges = parseIndexEntries(memoryContent, CHANGE_INDEX_START, CHANGE_INDEX_END);
   for (const change of globalChanges) {
-    const changeFile = path.resolve(path.dirname(memoryPath), change.href);
-    if (!existingFile(changeFile)) {
+    if (!resolveIndexedDocument(projectRoot, memoryPath, change.href)) {
       errors.push(`主记忆引用的变更记录不存在：${change.label} -> ${change.href}`);
     }
   }
@@ -580,8 +592,7 @@ function checkIntegrity(projectRoot) {
   // 检查 API 索引链接
   const apis = parseIndexEntries(memoryContent, APIS_INDEX_START, APIS_INDEX_END);
   for (const api of apis) {
-    const apiFile = path.resolve(path.dirname(memoryPath), api.href);
-    if (!existingFile(apiFile)) {
+    if (!resolveIndexedDocument(projectRoot, memoryPath, api.href)) {
       errors.push(`主记忆引用的 API 契约文件不存在：${api.label} -> ${api.href}`);
     } else {
       checkedFilesCount += 1;

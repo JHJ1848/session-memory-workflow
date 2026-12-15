@@ -24,6 +24,7 @@ const {
 const { markerBody, inspectFramework, readPolicyReadOnly } = require('./framework');
 const { safeTaskId } = require('./tasks');
 const { parseHeadings } = require('./markdown-outline');
+const { readScenes } = require('./scenes');
 
 const TRUST_LEVELS = new Set(['verified_runtime', 'trusted_project', 'external_untrusted']);
 const SANDBOX_START_TAG = '<!-- [PROJECT MEMORY CONTEXT SANDBOX: START]';
@@ -34,6 +35,10 @@ const SANDBOX_END_TAG = '<!-- [PROJECT MEMORY CONTEXT SANDBOX: END] -->';
  */
 function determineTrustLevel(projectRoot, docPath, content = '') {
   const normPath = String(docPath || '').replace(/\\/g, '/');
+  // Mixed documents must not inherit the first scene's stronger trust.
+  if (/^- (?:信任级别|trust_level|Trust Level):[ \t]*external_untrusted\s*$/mi.test(content)) {
+    return 'external_untrusted';
+  }
   if (normPath === 'docs/MEMORY.md' || normPath.endsWith('/MEMORY.md') || content.includes('<!-- project-memory:main-index:start -->')) {
     return 'verified_runtime';
   }
@@ -264,14 +269,51 @@ function queryTerms(options) {
     if (!phrase) continue;
     terms.add(phrase);
     if (!/[\u3400-\u9fff]/.test(phrase)) continue;
-    for (const part of phrase.split(/是否|有没有|如何|怎么|已经|需要|进行|做过|做了|做|的/)) {
-      if (part.length >= 2) terms.add(part);
+    for (const part of phrase.split(/为什么|为何|是否|有没有|如何|怎么|已经|需要|进行|做过|做了|做|的/)) {
+      const keyword = part.replace(/^(当时|现在|目前|曾经|还要|采用|保留)+/, '').replace(/(了吗|吗|呢)$/, '');
+      if (keyword.length >= 2) terms.add(keyword);
     }
   }
   for (const alias of (options.alias || '').split(/[,，]/)) {
     if (alias.trim()) terms.add(alias.trim().toLowerCase());
   }
   return [...terms];
+}
+
+// Keep evidence tied to its own scene. Never attribute another scene's
+// validity, acceptance result or replacement link to the matched decision.
+function sceneSummary(content, terms, today) {
+  const matches = [];
+  for (const scene of readScenes(content, today)) {
+    const { heading, section, fields, state, replacement, review, due } = scene;
+    const text = [heading.title, ...section].join('\n').toLowerCase();
+    const hits = terms.filter(term => text.includes(term));
+    if (!hits.length) continue;
+    const rank = { active: 0, 'needs-review': 1, superseded: 2, historical: 2 }[state];
+    const decision = section.find(line => line.startsWith('处理与决策：'));
+    const followUp = section.find(line => line.startsWith('后续与复核条件：'));
+    const reason = section.find(line => line.startsWith('决策依据：'));
+    const result = section.indexOf('#### 三、测试结果');
+    const verified = result >= 0 && section[result + 2];
+    const excerpt = section.slice(section.indexOf('#### 一、问题/需求') + 1)
+      .find(line => !line.startsWith('#### ') && hits.some(term => line.toLowerCase().includes(term)));
+    const summary = [
+      '[' + state + '] ' + heading.title.slice(0, 60),
+      replacement && '替代记录 ' + replacement, due && '复核日期 ' + review,
+      decision, verified && '验证范围：' + verified, followUp, reason, fields.get('摘要'), excerpt,
+    ].filter(Boolean);
+    matches.push({ state, rank, hits: hits.length,
+      summary: [...new Set(summary)].map(line => line.slice(0, 120)).join('\n').slice(0, 420) });
+  }
+  if (!matches.length) return null;
+  matches.sort((a, b) => a.rank - b.rank || b.hits - a.hits);
+  const visible = matches.slice(0, 3);
+  return {
+    rank: matches[0].rank,
+    validity: [...new Set(visible.map(item => item.state))],
+    summary: visible.map(item => item.summary).join('\n\n'),
+    omitted: matches.length - visible.length,
+  };
 }
 
 function compactResult(result, options) {
@@ -282,6 +324,12 @@ function compactResult(result, options) {
   const terms = queryTerms(options);
   const documents = [];
   for (const doc of result.documents) {
+    if (doc.scene) {
+      const { summary, validity, omitted } = doc.scene;
+      documents.push({ path: doc.path, matched_by: doc.matched_by, trust_level: doc.trust_level,
+        validity, omitted_scenes: omitted, content: wrapInjectionSandbox(summary, doc.trust_level, doc.path) });
+      continue;
+    }
     const lines = doc.raw_content.split(/\r?\n/);
     const relevant = line => !terms.length || terms.some(term => line.toLowerCase().includes(term));
     const excerpts = lines.filter(line => line.trim() && !line.startsWith('<!--') && relevant(line));
@@ -289,9 +337,10 @@ function compactResult(result, options) {
     const summary = excerpts.slice(0, 3).map(line => {
       const hit = terms.map(term => line.toLowerCase().indexOf(term)).find(i => i >= 0) || 0;
       const start = Math.max(0, hit - 36);
-      return (start ? '…' : '') + line.slice(start, start + 100);
+      const navigation = /^\s*- \[.*?\]\(.*?\.md(?:#[^)]*)?\)/.test(line);
+      return (navigation ? '[索引] ' : '') + (start ? '…' : '') + line.slice(start, start + 100);
     }).join('\n');
-    const validity = [...new Set(lines.flatMap(line => {
+    const validity = [...new Set(excerpts.flatMap(line => {
       const match = line.match(/^- (?:有效性|validity):\s*(\S+)/i);
       return match ? [match[1]] : [];
     }))];
@@ -418,7 +467,7 @@ function buildMemoryTree(projectRoot, memoryPath, terms) {
   };
 }
 
-function retrieve(projectRoot, options) {
+function retrieve(projectRoot, options, compact = false) {
   const terms = queryTerms(options);
   const framework = inspectFramework(projectRoot);
   const legacyKeep = framework.status === 'requires_memory_mode' && options.mode === 'keep';
@@ -517,6 +566,7 @@ function retrieve(projectRoot, options) {
     selectedCandidates = [{ filePath: memoryPath, content: memCand.content, score: 1, matched_by: ['default'] }];
   } else {
     const scoredList = [];
+    const today = new Date().toISOString().slice(0, 10);
     for (const item of candidateMap.values()) {
       const isMemory = samePath(item.filePath, memoryPath);
       const evalResult = evaluateTwoStageMatch(item.content, terms, item.entry);
@@ -526,7 +576,15 @@ function retrieve(projectRoot, options) {
         if (evalResult.score > 0 && !isMemory) {
           matchedIndexes.push(toProjectPath(projectRoot, item.filePath));
         }
+        const summarize = compact && !options.tree;
+        const scene = summarize && !isMemory && item.content.includes('- 有效性:')
+          ? sceneSummary(item.content, terms, today) : null;
+        // A matched link is navigation, not independent evidence of current state.
+        const indexOnly = summarize && !scene && item.content.split(/\r?\n/).every(line =>
+          /^\s*- \[.*?\]\(/.test(line) || !terms.some(term => line.toLowerCase().includes(term)));
         scoredList.push({
+          scene,
+          rank: scene?.rank ?? (indexOnly ? 3 : 0),
           filePath: item.filePath,
           content: item.content,
           score: finalScore,
@@ -536,7 +594,7 @@ function retrieve(projectRoot, options) {
     }
 
     // 依据综合得分从高到低排序 (Top-K 排序)
-    scoredList.sort((a, b) => b.score - a.score);
+    scoredList.sort((a, b) => a.rank - b.rank || b.score - a.score);
 
     // Top-K 截断 (默认 10)
     const topK = Number(options.limit || options.topK || options.top_k) || 10;
@@ -553,6 +611,7 @@ function retrieve(projectRoot, options) {
       const trustLevel = determineTrustLevel(projectRoot, projectPath, cand.content);
       const sandboxedContent = wrapInjectionSandbox(cand.content, trustLevel, projectPath);
       documents.push({
+        ...(cand.scene ? { scene: cand.scene } : {}),
         path: projectPath,
         trust_level: trustLevel,
         score: cand.score,
@@ -580,10 +639,11 @@ function retrieve(projectRoot, options) {
   } else {
     result.documents = documents;
   }
-  return result;
+  return compact ? compactResult(result, options) : result;
 }
 
 module.exports = {
+  resolveIndexedDocument,
   compactResult,
   parseIndexEntries,
   retrieve,
