@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
-const RELEASE_VERSION = '1.7.0-rc.2';
+const RELEASE_VERSION = '1.7.0-rc.3';
 
 function runPluginManifestTests() {
   const rootDir = path.resolve(__dirname, '..');
