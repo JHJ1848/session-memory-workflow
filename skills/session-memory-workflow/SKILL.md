@@ -6,6 +6,7 @@ description: "[session-memory-workflow] Session Memory Workflow (SMW) 全局工�
 # 工作流与协同编排（SMW / session-memory-workflow）
 
 用户明确要求时启用。旧 explore 只读取证，discuss 仅讨论。旧 dev、bugfix、bugfix-dev 按授权范围执行，先核实历史意图，按正常入口验收。
+遇到历史约束或证据冲突，先核实，再说明影响和建议。只问会改变本次决定的未知项，继续不受影响的工作。见[追问示例](../memory-get/references/decision-checks.md)。
 需长期续接时先查当前宿主绑定，复用已有专题。按需使用 [session-init](../session-init/SKILL.md)、[new-session](../new-session/SKILL.md)、[rebuild-session](../rebuild-session/SKILL.md)。不跨宿主复用身份。
 总说明见根 SKILL.md 与 README.md。
 

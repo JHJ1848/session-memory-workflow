@@ -15,6 +15,10 @@
 
 ### 项目记忆与数据归属
 
+先查专题和证据。只在仍有分歧且答案会影响行动时，说明后果、提出建议并追问一个关键问题。参见[判断与示例](skills/memory-get/references/decision-checks.md)。
+
+需要复核项目记忆时运行 `node skills/project-memory/scripts/project-memory.js inspect --project-root <项目根> --review`。命令只读受管索引，检查待复核场景、复核日期和替代记录引用，最多列出 20 个位置。旧格式可用 `get --mode keep` 查阅。检查结果不代表实际业务验收，也不会触发自动归档。
+
 - **项目记忆**由 `memory-init` 显式初始化或迁移。`memory-get` 只读检索，`memory-put` 在确认后归档。新项目先执行 `memory-init`，再执行 `session-init`。已有项目先查看记忆状态和现有绑定。
 - **两个数据源**各有明确职责。`.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`）按宿主保存 `main_thread_id`、模块与会话绑定。`docs/MEMORY.md`、`docs/memory/` 和 `docs/change/` 存储主索引、专题知识和历史变更。记忆临时材料位于 `.agents/project-memory/`。
 - **接入契约**使用 `module_key` 和项目相对路径 `memory_doc`。已有文档可直接复用。已通过 `memory-init` 接入受控框架的 Codex 项目，在缺文档时使用 `project-memory.js provision` 建档。旧项目升级后沿用已有绑定与记忆。`--dry-run` 只预览。记忆运行时要求 Node.js 20+，会话脚本保留 Node.js 和 Python 入口。
