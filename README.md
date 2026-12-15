@@ -15,6 +15,10 @@
 
 ### 项目记忆与数据归属
 
+在 Codex 中说“打开项目状态”或“刷新项目状态”，可在右侧原生文件标签页查看任务排查与项目记忆框架。按需生成本地 Markdown 快照（`.codex/smw/项目状态.md`），不启动服务，不上传到云端。使用 `node scripts/project_panel.js <项目根> --write` 刷新，省略 `--write` 只输出到终端。
+
+发现旧目录、双目录或缺失时先提示，确认后统一到 `.agents/session-memory-workflow/`。同 ID 任务、绑定或同名配置冲突以新目录为准，原始文件保留在 `.agents/smw-backup-*/`。迁移前请暂停其他写入。仅检查用 `node scripts/state_directory.js <项目根>`，执行加 `--apply`。不改项目名称、记忆正文或其他项目。
+
 先查专题和证据。只在仍有分歧且答案会影响行动时，说明后果、提出建议并追问一个关键问题。参见[判断与示例](skills/memory-get/references/decision-checks.md)。
 
 需要复核项目记忆时运行 `node skills/project-memory/scripts/project-memory.js inspect --project-root <项目根> --review`。命令只读受管索引，检查待复核场景、复核日期和替代记录引用，最多列出 20 个位置。旧格式可用 `get --mode keep` 查阅。检查结果不代表实际业务验收，也不会触发自动归档。
@@ -166,9 +170,9 @@
       "node scripts/manage_agy_conversation.js update --id <uuid> [--pin|--unpin] [--star|--unstar] [--group-id <id>]"
     ],
     "cross_vendor_entrypoints": {
-      "dashboard": "控制面板 dashboard/index.html 支持 HTML5 看板卡片拖拽与局部状态持久化"
+      "dashboard": "Codex 右侧文件标签页展示任务排查与项目记忆框架"
     },
-    "verified_boundaries": "AGY ConversationService 仅支持置顶 (pinned)、星标 (starred) 与分组移动 (conversationGroupId)，列表默认按最近更新时间排序，不存在任意手动拖拽索引重排 IDE 侧边栏会话顺序的官方 RPC；dashboard 看板拖拽仅更新插件自身的 .agents/session-memory-workflow/（或旧 .agents/task-loop/）状态文件，不改变 IDE 侧边栏物理顺序。"
+    "verified_boundaries": "AGY ConversationService 仅支持置顶 (pinned)、星标 (starred) 与分组移动 (conversationGroupId)，列表默认按最近更新时间排序，不存在任意手动拖拽索引重排 IDE 侧边栏会话顺序的官方 RPC。"
   },
   {
     "operation": "5. 会话暂停工作 (pause / cancel)",

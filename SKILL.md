@@ -225,9 +225,9 @@ description: "[session-memory-workflow] Session Memory Workflow (SMW) 总入口�
       "node scripts/manage_agy_conversation.js update --id <uuid> [--pin|--unpin] [--star|--unstar] [--group-id <id>]"
     ],
     "cross_vendor_entrypoints": {
-      "dashboard": "dashboard/index.html 看板支持局部卡片拖拽排序与状态持久化"
+      "dashboard": "Codex 右侧文件标签页展示任务排查与项目记忆框架"
     },
-    "verified_boundaries": "AGY 侧边栏按 pinned 置顶 + 最近修改时间 (updateTime) 排序，官方 ConversationService 无任意数字序号重排侧边栏位置的 RPC；dashboard 看板拖拽仅修改本地状态文件。"
+    "verified_boundaries": "AGY 侧边栏按 pinned 置顶 + 最近修改时间 (updateTime) 排序，官方 ConversationService 无任意数字序号重排侧边栏位置的 RPC。"
   },
   {
     "operation": "5. 会话暂停工作 (pause / cancel)",

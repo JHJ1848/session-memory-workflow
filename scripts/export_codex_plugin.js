@@ -27,6 +27,7 @@ const SOURCE_DIRS = [
 ];
 const SOURCE_FILES = [
   'scripts/state_directory.js',
+  'scripts/project_panel.js',
   'references/gotchas.md',
   'references/dispatch-contract.md',
   'references/sdk/README.md',
