@@ -6,6 +6,12 @@ SMW 是一款 AI 会话管理与项目记忆插件，适用于 Codex、Antigravi
 
 [下载 2.0.0](https://github.com/JHJ1848/session-memory-workflow/releases/tag/v2.0.0) · [安装与更新](#安装与更新) · [第一次交接](#第一次交接) · [工程演进](showcase/history.md) · [评测记录](#用同一批问题复测) · [完整手册](showcase/guide.md)
 
+[![SMW · AI 会话管理插件。上次聊到哪，今天接着做。](showcase/cover.png)](https://github.com/JHJ1848/session-memory-workflow/releases/download/v2.0.0/smw.mp4)
+
+**[看 1 分 36 秒短片](https://github.com/JHJ1848/session-memory-workflow/releases/download/v2.0.0/smw.mp4)**　周一打开电脑，十几个对话窗口还挂着。我只想接着测上周那张旧表。我用一个插件找回进度，用另一个查到这张表为什么要多检查一次。后来，我把它们合成了 SMW。
+
+[8 秒动图](showcase/session.gif) · [分章逐字稿](showcase/transcript.md) · [中文字幕](showcase/smw.zh-CN.srt) · [2.0.0 样例实测](showcase/session-demo.json) · [制作与素材](showcase/credits.md)
+
 ## 2.0.0 有哪些变化
 
 - **按专业方向协作。** 用户直接找执行人或总监。业务模块继续各自保存知识，不用给每个模块开一个会话，也无需统一的主会话转发。

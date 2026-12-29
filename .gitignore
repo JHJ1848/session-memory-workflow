@@ -47,3 +47,6 @@ scripts/local_*
 # ZCode workspace runtime config (desktop client auto-generated)
 .zcode/
 
+# The finished film ships as a GitHub Release asset.
+/showcase/smw.mp4
+

@@ -1,0 +1,54 @@
+{
+  "version": "2.0.0",
+  "revision": "3f99db3e9a2cd3a0dbea8d888a5126f323982f1c",
+  "scope": "模拟表格导入项目。登记、扫描候选和归档确认是测试输入。查询、匹配、写入和回读来自本次运行的插件源码。未连接真实聊天、调用宿主发消息或切换窗口。",
+  "howToRead": "程序界面为演示。以下是查询与匹配结果、合成草稿、确认前后的文件状态和回读原文节选。两组匹配输入分别为仅有只读候选，及另有可用登记。确认参数用来复现这次模拟归档。",
+  "topic": "表格导入",
+  "query": {
+    "session_id": "demo-import-07",
+    "id_kind": "threadId",
+    "vendor": "codex",
+    "title": "[03]-[表格导入]",
+    "resumable": true,
+    "summary": "新版表格已通过，待测旧设备导出的表格。",
+    "memory_doc": "docs/memory/import.md"
+  },
+  "matching": {
+    "withoutBinding": {
+      "session_id": "demo-transcript-02",
+      "resumable": false
+    },
+    "withBinding": {
+      "session_id": "demo-import-07",
+      "resumable": true
+    }
+  },
+  "draft": {
+    "title": "为什么要检查两次",
+    "summary": "导入名单时保留第二道检查。",
+    "decision": "跳过空白，也跳过写成「null」的名字。",
+    "facts": "旧设备会把空白写成文字 null。",
+    "result": "合成名单里有十二个名字。保留两次检查时计数为十二。",
+    "notes": "等旧设备全部换完，再评估是否去掉第二道检查。"
+  },
+  "archive": {
+    "before": "requires_archive_confirmation",
+    "detailBefore": false,
+    "after": "archived",
+    "detailAfter": true,
+    "file": "docs/change/import/名单导入_2026-12-18_保留第二道检查.md"
+  },
+  "readback": {
+    "outcome": "partial",
+    "next": "未找到明确决策依据。请核对原始记录或补充证据。",
+    "source": "docs/change/import/名单导入_2026-12-18_保留第二道检查.md",
+    "parts": [
+      "旧设备会把空白写成文字 null。",
+      "处理与决策：跳过空白，也跳过写成「null」的名字。",
+      "等旧设备全部换完，再评估是否去掉第二道检查。"
+    ],
+    "status": "retrieved",
+    "support": "insufficient",
+    "scope": "完整回读包含下列原句。依据仍被判为不足，需回到原始记录核对。"
+  }
+}
