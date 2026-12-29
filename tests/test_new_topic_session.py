@@ -41,7 +41,7 @@ class TestNewTopicSessionSkill(unittest.TestCase):
         self.assertIn("src/sample/**/*", meta["allowlist"])
 
     def test_create_topic_memory_doc(self):
-        created = create_topic_memory_doc("brand_new", "Brand New Topic", {"ws_root": self.tmp_ws})
+        created = create_topic_memory_doc("brand_new", "Brand New Topic", {"ws_root": self.tmp_ws, "vendor": "antigravity"})
         self.assertTrue(os.path.exists(created["doc_path"]))
         with open(created["doc_path"], "r", encoding="utf-8") as f:
             content = f.read()
@@ -131,7 +131,9 @@ class TestNewTopicSessionSkill(unittest.TestCase):
             result = session_module.create_topic_and_session("topic_a", title, self.tmp_ws, {"vendor": "codex"})
         self.assertEqual(result["status"], "PENDING_CREATION")
         doc = Path(self.tmp_memory_dir) / "topic_a.md"
-        self.assertIn("project-memory:features:start", doc.read_text(encoding="utf-8"))
+        doc_text = doc.read_text(encoding="utf-8")
+        self.assertIn("## 功能与场景索引", doc_text)
+        self.assertNotIn("<!-- project-memory:", doc_text)
         self.assertIn("memory/topic_a.md", (Path(self.tmp_ws) / "docs/MEMORY.md").read_text(encoding="utf-8"))
         self.assertFalse((Path(self.tmp_ws) / ".agents/task-loop").exists())
 

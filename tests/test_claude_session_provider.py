@@ -38,10 +38,11 @@ class ClaudeSessionProviderTests(unittest.TestCase):
 
         # A pid that stays alive for the duration: a keeper child held open.
         self.keeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        # A pid that is guaranteed gone: a child that already exited.
-        exited = subprocess.Popen([sys.executable, "-c", ""])
-        exited.wait()
-        self.dead_pid = exited.pid
+        # Keep the Windows process object alive even though the child has exited.
+        # Merely being able to open the PID must not make a stale session visible.
+        self.exited = subprocess.Popen([sys.executable, "-c", ""])
+        self.exited.wait()
+        self.dead_pid = self.exited.pid
 
     def tearDown(self):
         try:
@@ -113,7 +114,9 @@ class ClaudeSessionProviderTests(unittest.TestCase):
 
     def test_pid_liveness(self):
         self.assertTrue(MODULE.is_pid_alive(os.getpid()))
+        self.assertTrue(MODULE.is_pid_alive(self.keeper.pid))
         self.assertFalse(MODULE.is_pid_alive(self.dead_pid))
+        self.assertFalse(MODULE.is_pid_alive(2 ** 48 + os.getpid()))
         self.assertFalse(MODULE.is_pid_alive(None))
         self.assertFalse(MODULE.is_pid_alive("not-a-pid"))
 

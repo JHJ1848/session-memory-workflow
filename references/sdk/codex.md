@@ -129,7 +129,7 @@ python scripts/find_project_sessions.py --root . --vendor Codex --current
   {"tool": "mcp__codex_app__list_projects", "purpose": "列出当前宿主可用的 local/remote/ChatGPT 项目及 projectId、Git 属性"},
   {"tool": "mcp__codex_app__list_threads", "purpose": "列出当前应用可见的线程/聊天摘要、状态、项目关联和线程 ID"},
   {"tool": "mcp__codex_app__read_thread", "purpose": "按 threadId 读取最近回合、消息、状态和可选工具输出；支持 cursor 分页"},
-  {"tool": "mcp__codex_app__create_thread", "purpose": "按项目或 projectless 创建新任务；/init 或 new-session 发现缺失/不可续接专题时由主会话逐项调用"},
+  {"tool": "mcp__codex_app__create_thread", "purpose": "按明确请求创建独立会话，不因新增记忆模块而创建"},
   {"tool": "mcp__codex_app__send_message_to_thread", "purpose": "向既有线程追加用户可见的 follow-up prompt"},
   {"tool": "mcp__codex_app__wait_threads", "purpose": "等待一个或多个线程完成或需要关注，使用事件等待而非 transcript 轮询"},
   {"tool": "mcp__codex_app__navigate_to_codex_page", "purpose": "在 Codex UI 中打开指定线程或聊天"},
@@ -145,7 +145,7 @@ python scripts/find_project_sessions.py --root . --vendor Codex --current
 [
   {
     "stage": "创建",
-    "preferred": "主会话调用 mcp__codex_app__list_projects，再逐项调用 mcp__codex_app__create_thread",
+    "preferred": "按授权使用 mcp__codex_app__list_projects 核对项目，再按需调用 mcp__codex_app__create_thread",
     "required_result": "只接受 structuredContent.threadId/thread_id，或嵌套 response/thread 的同名 formal 字段",
     "pending_result": "clientThreadId、queued 或无 formal ID -> PENDING_CREATION；保存 creation_request，不写入物理绑定"
   },
@@ -164,96 +164,17 @@ python scripts/find_project_sessions.py --root . --vendor Codex --current
 ]
 ```
 
-#### 4.1.1 `/init` 与 `/new-session` 的 Codex 主动创建步骤
+#### 4.1.1 方向与角色
 
-主会话按一个 `module_key` 一个创建请求执行：
+先用 [方向登记](../../skills/session-init/references/directions.md) 的 `list --overview` 了解项目和角色，再按需查实际绑定。用户可以直接进入执行人或总监会话。仅在用户明确要求时创建长期会话，不依据模块数量批量拉起。按宿主现有接口核对项目和工作目录，先记录创建回执，再核验正式 threadId、顶层会话与项目归属，最后按登记版本绑定。缺少正式 ID 时保留未绑定状态，先核实已有回执再决定是否重试。
 
-```json
-[
-  {
-    "tool": "mcp__codex_app__list_projects",
-    "args": {},
-    "read": ["projectId", "isGitRepository"]
-  },
-  {
-    "tool": "mcp__codex_app__create_thread",
-    "args": {
-      "prompt": "<memory-derived initialization or topic prompt>",
-      "title": "<memory H1 or normalized topic title>",
-      "target": {
-        "type": "project",
-        "projectId": "<projectId>",
-        "environment": { "type": "worktree or local" }
-      },
-      "model": "<user explicit, then existing model_config, then role default>",
-      "thinking": "<user explicit, then existing model_config, then role default>"
-    },
-    "environment_rule": "isGitRepository=true -> worktree; otherwise -> local"
-  },
-  {
-    "tool_result": "CallToolResult",
-    "formal_fields": ["threadId", "thread_id"],
-    "formal_locations": ["structuredContent", "nested response/thread", "content text containing JSON"],
-    "client_fields": ["clientThreadId", "client_thread_id"],
-    "client_rule": "clientThreadId/queued 只能进入 PENDING_CREATION；不可 send、wait 或 bind"
-  },
-  {
-    "bind": "node scripts/new_topic_session.js --workspace <root> --vendor codex --doc <doc> --bind-current <threadId> --id-kind threadId",
-    "bind_python": "python scripts/new_topic_session.py --workspace <root> --vendor codex --doc <doc> --bind-current <threadId> --id-kind threadId",
-    "persist": "写入 sessions.json、topics.json 及 sessions.codex.json/topics.codex.json 后重新运行 init"
-  }
-]
-```
+已有方向登记用 `directions.js replace` 换代。旧专题的兼容恢复见[历史重建说明](../../skills/rebuild-session/references/rebuild-codex.md)。只有宿主提交回执无法证明对方完成任务，按需等待事件或核对结果。没有宿主工具时报告本次能力边界，不模拟创建成功。
 
-`create_thread` 的精确环境映射是 `target.environment.type = worktree`（项目 `isGitRepository=true`）或 `local`（否则）；已有 `resumable=true` 且 `id_kind=threadId` 的绑定优先复用，同一专题不重复创建。去重或迁移不得依据任务标题相同；标题只用于展示，不能替代 `module_key`、项目身份和已登记的线程 ID。专题续发必须解析 `vendors.codex.modules.<module_key>` 中已绑定的正式 `threadId`，不得使用 `clientThreadId`、`rollout_id` 或扫描结果代替，也不得把工作树交接当作线程迁移。`send_message_to_thread` 可在绑定后追加初始化 Prompt，但只表示请求提交；需要模型结果时使用 `wait_threads`/`read_thread`。本仓库脚本层没有原生 MCP 调用能力，因此不会在脚本内调用 `create_thread`；无 Host Adapter 时只能返回显式 `PENDING_CREATION`/`UNSUPPORTED`，由主会话完成原生调用、绑定和再次扫描。
+### 4.2 模型选择
 
-Desktop 工具集合随宿主版本、权限和当前线程环境变化；未暴露的工具不得通过脚本伪造。脚本返回 `PENDING_CREATION` 时必须保留 `creation_request`，而不是把等待中的请求当作已创建。
+方向执行人与总监按任务选用已获授权的模型和推理强度，尊重用户指定。新登记不写死型号或层级。旧 Provider 的 main、topic、subagent 偏好仅为兼容旧调用，不改变方向、受理权或文件范围。临时代理按风险和成本单独决定。
 
-### 4.3 Codex 专属创建期模型策略与三层角色抽象
-
-该策略只属于 Codex Provider 和 `vendors.codex` 状态分区。AGY、ZCode、Claude 的模型选择与 Hook 行为不读取本节，也不会被本节默认值改写。
-为彻底解耦具体模型版本硬编码，避免模型快速迭代带来的版本过时风险，Codex Provider 确立三层角色定位抽象，模型选择权（`model: null`）完全交由 AI Agent 自身（或宿主当前缺省）决定，仅提供建议的思考深度层次：
-
-1. **最上层 Main 会话（全局中枢 / orchestrator）**：负责收集广泛信息，统揽全局，决策 + 编排筹划 + 验收。由 Agent 自决选择具备大上下文与综合决策能力的主力模型，思考深度自适应（`medium`）；
-2. **中层 专题子会话（Topic Session / developer）**：模块专属落地，负责具体代码改动、深入开发排障与自测。由 Agent 自决选择代码严密性模型，思考深度充沛（`xhigh`）；
-3. **最底层 子代理（Subagent / fast_worker）**：任务量多时由中层按需派遣（简单任务中层直接闭环），局限在单一具体子任务，无需多余上下文。由 Agent 自决选择轻量、高性价比、高吞吐的模型，思考深度精炼（`low`）。
-
-```json
-{
-  "scope": "codex-only",
-  "creation_defaults": {
-    "main": { "tier": "orchestrator", "model": null, "reasoning_effort": "medium" },
-    "topic": { "tier": "developer", "model": null, "reasoning_effort": "xhigh" },
-    "subagent": { "tier": "fast_worker", "model": null, "reasoning_effort": "low" }
-  },
-  "precedence": [
-    "user explicit selection",
-    "existing session model_config",
-    "role creation default (null model / host default)"
-  ],
-  "after_creation": "agent-or-user-controlled"
-}
-```
-
-实现入口为 `scripts/providers/codex_model_policy.js/.py`。`init` 和 `new_topic_session` 只在 Codex 创建/首次绑定时写入 `model_config`；已有用户配置保持不变。若未显式指定 `model`，不写入硬编码具体版本字符串（默认为 `null`），交由宿主采用当前环境默认或由 Agent 自行选配；Provider 的后续 `submit` 不自动重新注入默认模型，因此用户在 Desktop `/model` 或 CLI 中的后续切换不会被 task-loop 覆盖。
-
-CLI 创建期/续接期可使用 `--model <model>` 与 `--config model_reasoning_effort="<effort>"`。当前 `create_thread` 请求模板输出 `model` 与 `thinking`，其中未指定 model 时为 null/省略：
-
-```text
-[创建期 - 缺省由 Agent/宿主自决]
-create_thread({ prompt, title, target, model: null, thinking: "xhigh" })
-
-[创建期 - 显式指定具体模型]
-create_thread({ prompt, title, target, model: "<agent-chosen-model>", thinking: "xhigh" })
-
-[CLI 等价模板]
-codex queue --thread <id> --message "<text>" --config 'model_reasoning_effort="xhigh"'
-
-[创建后]
-由 Agent 或用户通过 Desktop /model 或对应 CLI 参数自行切换；task-loop 不再自动改写。
-```
-
-### 4.2 可复制指令模板
+### 4.3 可复制指令模板
 
 ```text
 [创建专题任务]

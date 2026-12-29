@@ -22,11 +22,16 @@ function put(file, title, ...args) {
 try {
   run('init');
   run('provision', '--module-key', 'upload', '--title', '数据上传');
+  // New scaffold and provisioned topic use plain Markdown headings without index HTML markers (keep main-index binding).
+  assert.ok(read(main).includes('<!-- project-memory:main-index:start -->'));
+  assert.ok(!/<!--\s*project-memory:(?:topics|changes|features|apis):/i.test(read(main)));
+  assert.ok(!/<!--\s*project-memory:/i.test(read(topic)));
   // Simulate approved, curated current-state sections independently of the log.
   const update = (file, heading, body) => fs.writeFileSync(path.join(root, file),
     read(file).replace(heading, heading + '\n\n' + body));
   update(main, '## 当前状态与关键约束', '22 表预览通过，上传待验收。');
   update(topic, '## 已知缺口与待验收', '字段仍未注册，核对注册映射并重测上传。');
+  update(topic, '## 专题变更索引', '人工维护说明：保留此段正文。');
   run('temp', '--task', 'example', '--type', 'evidence', '--text', '预览成功，上传待验收。');
   assert.equal(run('put', '--target', detail).status, 'requires_archive_confirmation');
   assert.ok(!fs.existsSync(path.join(root, detail)));
@@ -51,6 +56,39 @@ try {
   for (const file of [main, topic]) {
     assert.ok(read(file).includes('预览范围') && read(file).includes('上传范围'));
   }
+  // put never injects index HTML markers, preserves user text, and never duplicates headings/entries on repeat.
+  assert.ok(!/<!--\s*project-memory:(?:topics|changes|features|apis):/i.test(read(main)));
+  assert.ok(!/<!--\s*project-memory:/i.test(read(topic)));
+  assert.ok(!/<!--\s*project-memory:/i.test(read(detail)));
+  assert.ok(read(topic).includes('人工维护说明：保留此段正文。'));
+  assert.equal(read(topic).match(/^## 专题变更索引$/gm).length, 1);
+  assert.equal(read(topic).match(/\]\(\.\.\/change\/upload\/字段注册_2026-12-15_预览与上传\.md\)/g).length, 2);
+  // Existing complete markers are updated in-place and preserved; malformed markers, duplicate headings, and marker input fail before writing detail.
+  const expectPutFail = (...args) => assert.throws(() => execFileSync(process.execPath, [cli, 'put', '--project-root', root, '--task', 'example', '--value', 'high', '--confirmed', ...args], { encoding: 'utf8', stdio: 'pipe' }));
+  const badMarkerFile = 'docs/change/upload/非法标记_2026-12-15_拒写.md';
+  expectPutFail('--target', badMarkerFile, '--title', '注入<!-- project-memory:changes:start -->', '--summary', 'x');
+  expectPutFail('--target', badMarkerFile, '--title', '正常标题', '--summary', '带<!-- project-memory:topics:end -->');
+  assert.ok(!fs.existsSync(path.join(root, badMarkerFile)));
+  const savedTopic = read(topic);
+  const orphan1 = 'docs/change/upload/歧义_2026-12-15_残缺标记.md';
+  fs.writeFileSync(path.join(root, topic), savedTopic + '\n<!-- project-memory:changes:start -->\n');
+  expectPutFail('--target', orphan1, '--title', '残缺', '--summary', '残缺');
+  assert.ok(!fs.existsSync(path.join(root, orphan1)));
+  fs.writeFileSync(path.join(root, topic), savedTopic + '\n## 专题变更索引\n\n重复节\n');
+  expectPutFail('--target', orphan1, '--title', '重复', '--summary', '重复');
+  assert.ok(!fs.existsSync(path.join(root, orphan1)));
+  // Complete legacy markers stay intact when updated.
+  const legacyMarked = savedTopic.replace('## 专题变更索引', '## 专题变更索引\n\n<!-- project-memory:changes:start -->\n<!-- project-memory:changes:end -->');
+  fs.writeFileSync(path.join(root, topic), legacyMarked);
+  const markedDetail = 'docs/change/upload/兼容_2026-12-15_保留标记.md';
+  put(markedDetail, '保留旧标记');
+  const afterLegacyPut = read(topic);
+  assert.ok(afterLegacyPut.includes('<!-- project-memory:changes:start -->') && afterLegacyPut.includes('<!-- project-memory:changes:end -->'));
+  assert.ok(afterLegacyPut.includes('保留旧标记'));
+  // Restore clean plain-heading topic and remove temporary marked detail so subsequent assertions stay exact.
+  fs.writeFileSync(path.join(root, topic), savedTopic);
+  fs.unlinkSync(path.join(root, markedDetail));
+  fs.writeFileSync(path.join(root, main), read(main).split(/\r?\n/).filter(l => !l.includes('兼容_2026-12-15_保留标记.md')).join('\n'));
   assert.deepEqual(run('inspect').integrity.errors, []);
   const hit = run('get', '--query', '数据是否做注册');
   assert.ok(hit.documents.some(d => d.content.includes('注册')));

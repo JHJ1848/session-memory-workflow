@@ -53,8 +53,10 @@ def test_topic_lifecycle():
 
         # 2. Reconcile
         rec = reconcile_topics(temp_dir, str(manifest_path), str(registry_path))
-        assert rec["action"] == "RECONCILED", f"Expected RECONCILED, got {rec}"
-        assert len(rec["provisioned"]) == 1
+        assert rec["action"] == "RECONCILE" and rec["missing"] == ["auth"]
+        assert json.loads(registry_path.read_text(encoding="utf-8")) == registry_data
+        registry_data["modules"]["auth"] = {"thread_id": "confirmed-by-host"}
+        registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
 
         # 3. Test after reconcile -> should be NOOP
         post = test_registry(temp_dir, str(manifest_path), str(registry_path))

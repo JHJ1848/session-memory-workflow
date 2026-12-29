@@ -97,17 +97,18 @@ function stripJunk(dir) {
     const full = path.join(dir, entry);
     let stat = null;
     try {
-      stat = fs.statSync(full);
+      stat = fs.lstatSync(full);
     } catch (e) {
       continue;
     }
     if (JUNK_ENTRY_NAMES.has(entry)) {
-      fs.rmSync(full, { recursive: true, force: true });
+      if (stat.isDirectory()) require('../skills/project-memory/scripts/runtime/filesystem').removeOwnedDirectory(dir,full);
+      else fs.unlinkSync(full);
       removed += 1;
     } else if (stat.isDirectory()) {
       removed += stripJunk(full);
     } else if (/\.pyc$/i.test(entry)) {
-      fs.rmSync(full, { force: true });
+      fs.unlinkSync(full);
       removed += 1;
     }
   }
@@ -129,7 +130,7 @@ function installPlugin(options) {
   const copiedFiles = [];
 
   if (!dryRun) {
-    fs.rmSync(dest, { recursive: true, force: true });
+    require('../skills/project-memory/scripts/runtime/filesystem').removeOwnedDirectory(workspaceBase,dest);
     fs.mkdirSync(dest, { recursive: true });
   }
 
@@ -179,7 +180,7 @@ function installPlugin(options) {
       '',
       '- 用途: ZCode 本地插件市场引用源，避免引用 Git 工作区（分支切换会改变文件）。',
       `- 来源仓库: ${root}`,
-      '- 来源分支: 由执行时工作区决定（建议固定在 ZCode 分支导出）。',
+      '- 来源分支: 由执行时工作区决定，正式导出使用 master。',
       '- 导出方式: node scripts/install_zcode_plugin.js (工作区快照)',
       `- 导出时间: ${stamp}`,
       `- 市场清单: 根目录 marketplace.json (市场名 ${marketplace.name}, 插件 ${pluginName})。`,

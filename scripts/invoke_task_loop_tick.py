@@ -1,51 +1,21 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Invoke Task Loop Tick
-Executes a single tick of topic reconcile and queue preflight.
-"""
-
-import sys
+"""Compatibility entry point for the read-only Node.js implementation."""
 import json
-import argparse
 from pathlib import Path
-from datetime import datetime, timezone
+import subprocess
+import sys
 
-from reconcile_task_loop_topics import reconcile_topics
-from test_task_loop_preflight import preflight
-from task_loop_state import resolve_state_dir
+SCRIPT = str(Path(__file__).resolve().with_suffix(".js"))
 
 
 def invoke_tick(project_root: str = ".") -> dict:
-    root = Path(project_root).resolve()
-    runtime = Path(resolve_state_dir(root))
-    if not runtime.is_dir():
-        runtime = root / ".codex" / "task-loop"
-
-    manifest_file = runtime / "topics.json"
-    registry_file = runtime / "sessions.json"
-
-    reconcile_result = None
-    if manifest_file.is_file() and registry_file.is_file():
-        reconcile_result = reconcile_topics(str(root), str(manifest_file), str(registry_file))
-
-    preflight_result = preflight(project_root=str(root))
-
-    return {
-        "tick_at": datetime.now(timezone.utc).isoformat(),
-        "reconcile": reconcile_result,
-        "preflight": preflight_result
-    }
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Invoke Task Loop Tick")
-    parser.add_argument("--root", default=".", help="Project root")
-    args = parser.parse_args()
-
-    result = invoke_tick(args.root)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    args = []
+    result = subprocess.run(["node", SCRIPT, "--root", str(Path(project_root).resolve()), *args],
+                            capture_output=True, encoding="utf-8")
+    if result.returncode not in (0, 2):
+        raise RuntimeError(result.stderr or "Node.js invocation failed")
+    return json.loads(result.stdout)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(subprocess.call(["node", SCRIPT, *sys.argv[1:]]))

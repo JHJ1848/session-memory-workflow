@@ -9,6 +9,10 @@ const { parseIndexEntries, resolveIndexedDocument } = require('../skills/project
 const { readTaskPath, isSafeTaskId } = require('../skills/project-memory/scripts/runtime/tasks');
 const { secretKinds } = require('../skills/project-memory/scripts/runtime/secret-inspection');
 const markers = require('../skills/project-memory/scripts/runtime/constants');
+const { readProduct } = require('../skills/project-memory/scripts/runtime/product');
+const { report } = require('../skills/project-memory/scripts/runtime/activity');
+const { summary } = require('./activity');
+const { queueState } = require('./queue_state');
 
 function text(value) {
   const s = typeof value === 'string' ? value.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim() : '';
@@ -30,6 +34,7 @@ function readJson(root, file) {
 const states = new Map([
   ['blocked', '阻塞'], ['waiting_review', '待验收'], ['in_progress', '进行中'],
   ['dispatched', '已派发'], ['pending', '待处理'], ['done', '已完成'],
+  ['ready', '就绪'], ['verifying', '复核中'],
   ['cancelled', '已取消'], ['canceled', '已取消'],
 ]);
 
@@ -41,8 +46,10 @@ function queue(root, lines) {
     lines.push('暂无任务清单。', '');
     return;
   }
-  const { items } = readJson(root, file);
+  let { items } = readJson(root, file);
   if (!Array.isArray(items) || items.some(t => !t || typeof t !== 'object')) throw Error('Invalid queue');
+  items = items.map(t => ({ ...t, status: queueState(t) }));
+  if (items.some(t => t.status === 'conflict')) lines.push('> 存在 state 与 status 冲突，状态待核实。', '');
   const counts = new Map();
   const active = [];
   for (const item of items) {
@@ -149,7 +156,17 @@ function panel(root, write = false) {
   const dir = path.join(root, '.codex', 'smw');
   const file = path.join(dir, '项目状态.md');
   const time = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16);
-  const lines = ['**' + text(path.basename(root)) + '**　·　' + time + ' 快照', '', '## 任务排查', ''];
+  const lines = ['**' + text(path.basename(root)) + '**　·　' + time + ' 快照', ''];
+  try {
+    const product = readProduct(root);
+    if (product.status === 'ready') lines.push(link('产品现状', path.join(root, product.path), dir) + '　' + text(product.summary), '');
+  } catch { lines.push('> 产品现状无法读取，请检查文件。', ''); }
+  lines.push('## 任务排查', '');
+  try {
+    const data = report(root);
+    if (data.archives.length || data.modules.length || data.open) lines.push('近 30 天　' + summary(data), '');
+    if (data.invalid) lines.push('> ' + data.invalid + ' 份统计收据异常，已排除。', '');
+  } catch { lines.push('> 无法读取协作统计。', ''); }
   try { queue(root, lines); } catch { lines.push('> 无法读取任务清单，请检查目录与数据格式。', ''); }
   try { investigations(root, lines); } catch { lines.push('> 无法读取排查目录。', ''); }
   lines.push('---', '', '## 项目记忆', '');

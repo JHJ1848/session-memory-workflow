@@ -33,31 +33,46 @@ const {
 } = require('./filesystem');
 const {
   frameworkIsWritable,
-  ensureMainMemoryStructure,
   inspectFramework,
   resolveAgentsPath,
-  markerBody,
-  replaceMarkerBlock,
+  inspectMarkerPair,
+  findHeadingSection,
+  parseSectionIndexEntries,
+  upsertIndexSectionEntry,
   parseMarkerFields,
 } = require('./framework');
-const { parseIndexEntries, resolveIndexedDocument } = require('./retrieval');
+const { resolveIndexedDocument } = require('./retrieval');
 const { safeTaskId, taskDirectory, taskPathForManagedFile, readTaskManifest, readTaskPath, refreshTaskManifest } = require('./tasks');
 const { assertNoSecrets } = require('./secret-inspection');
 const { parseHeadings } = require('./markdown-outline');
+const { isDate } = require('./scenes');
+
+const MANAGED_MARKER_RE = /<!--\s*project-memory:/i;
+
+function assertNoManagedMarker(value, label) {
+  if (MANAGED_MARKER_RE.test(String(value || ''))) {
+    fail(`${label} 不能包含 project-memory HTML 标记。`);
+  }
+}
 
 function ensureTopicStructure(content, topicName) {
-  const base = content || [`# 专题受控记忆: ${topicName}`, '', '## 目标与适用范围', '',
-    '## 当前约定与决策依据', '', '## 关键流程与资料入口', '', '## 已知缺口与待验收', ''].join('\n');
-  let result = base;
-  if (markerBody(result, FEATURES_INDEX_START, FEATURES_INDEX_END) === null) {
-    const suffix = result.length === 0 ? '' : (result.endsWith('\n') ? '\n' : '\n\n');
-    result = `${result}${suffix}## 功能与场景索引\n\n${FEATURES_INDEX_START}\n${FEATURES_INDEX_END}\n`;
-  }
-  if (markerBody(result, CHANGE_INDEX_START, CHANGE_INDEX_END) === null) {
-    const suffix = result.length === 0 ? '' : (result.endsWith('\n') ? '\n' : '\n\n');
-    result = `${result}${suffix}## 专题变更索引\n\n${CHANGE_INDEX_START}\n${CHANGE_INDEX_END}\n`;
-  }
-  return result;
+  if (content) return content;
+  return [
+    `# 专题受控记忆: ${topicName}`,
+    '',
+    '## 目标与适用范围',
+    '',
+    '## 当前约定与决策依据',
+    '',
+    '## 关键流程与资料入口',
+    '',
+    '## 已知缺口与待验收',
+    '',
+    '## 功能与场景索引',
+    '',
+    '## 专题变更索引',
+    '',
+  ].join('\n');
 }
 
 function compactText(value) {
@@ -73,73 +88,112 @@ function indexDescription(value) {
   return compact.length > 180 ? `${compact.slice(0, 177)}...` : compact;
 }
 
-function upsertIndexEntry(content, start, end, label, href, description) {
-  const entry = `- [${markdownLabel(label)}](${href}) - ${indexDescription(description)}`;
+function upsertIndexEntry(content, start, end, headingTitle, label, href, description) {
+  const escapedLabel = markdownLabel(label);
+  const entry = `- [${escapedLabel}](${href}) - ${indexDescription(description)}`;
   const perScene = start === CHANGE_INDEX_START || start === FEATURES_INDEX_START;
-  const body = markerBody(content, start, end);
-  const kept = body && body.trim() ? body.trimEnd().replace(/^\r?\n/, '').split(/\r?\n/) : [];
-  const index = kept.findIndex(line => {
+  return upsertIndexSectionEntry(content, start, end, headingTitle, entry, (line) => {
     const match = line.match(/^\s*-\s+\[((?:\\.|[^\]])+)\]\(([^)]+)\)(?:\s+-\s+.*)?\s*$/);
-    return match && match[2] === href && (!perScene || match[1] === markdownLabel(label));
+    return Boolean(match && match[2] === href && (!perScene || match[1] === escapedLabel));
   });
-  if (index < 0) kept.push(entry);
-  else kept[index] = entry;
-  return replaceMarkerBlock(content, start, end, kept);
 }
 
-function writeTopicDocument(projectRoot, topicPath, topicName) {
-  assertSafeDocsTarget(projectRoot, topicPath, false);
-  const current = existingFile(topicPath) ? readText(topicPath) : '';
-  const next = ensureTopicStructure(current, topicName);
-  if (next !== current) {
-    ensureSafeDirectory(projectRoot, path.dirname(topicPath));
-    assertSafeDocsTarget(projectRoot, topicPath, false);
-    writeTextAtomic(topicPath, next);
-  }
-}
-
-function updateIndexes(projectRoot, framework, target, classification, title, summary, apiRef) {
+function planIndexUpdates(projectRoot, framework, target, classification, title, summary, apiRef) {
   const memoryPath = path.resolve(projectRoot, framework.memory);
-  const agentsPath = resolveAgentsPath(projectRoot);
+  assertSafeProjectFile(projectRoot, memoryPath, true);
+  const writes = [];
+  const originalMemory = readText(memoryPath);
 
   if (classification.kind === 'change') {
-    let memoryContent = ensureMainMemoryStructure(readText(memoryPath), memoryPath, agentsPath);
-    memoryContent = upsertIndexEntry(memoryContent, CHANGE_INDEX_START, CHANGE_INDEX_END, title, relativeFromFile(memoryPath, target), summary);
+    let memoryContent = upsertIndexEntry(
+      originalMemory,
+      CHANGE_INDEX_START,
+      CHANGE_INDEX_END,
+      '全局变更索引',
+      title,
+      relativeFromFile(memoryPath, target),
+      summary,
+    );
     if (apiRef) {
-      memoryContent = upsertIndexEntry(memoryContent, APIS_INDEX_START, APIS_INDEX_END, apiRef.label || path.basename(apiRef.path, '.md'), relativeFromFile(memoryPath, apiRef.path), apiRef.description || summary);
+      memoryContent = upsertIndexEntry(
+        memoryContent,
+        APIS_INDEX_START,
+        APIS_INDEX_END,
+        '接口契约索引',
+        apiRef.label || path.basename(apiRef.path, '.md'),
+        relativeFromFile(memoryPath, apiRef.path),
+        apiRef.description || summary,
+      );
     }
-    assertSafeProjectFile(projectRoot, memoryPath, true);
-    if (readText(memoryPath) !== memoryContent) writeTextAtomic(memoryPath, memoryContent);
+    if (memoryContent !== originalMemory) {
+      writes.push({ path: memoryPath, content: memoryContent, isDocs: false });
+    }
 
     let topicProjectPath = null;
     if (classification.topicName) {
       const topicPath = path.join(projectRoot, 'docs', 'memory', `${classification.topicName}.md`);
       if (existingFile(topicPath)) {
-        let topicContent = readText(topicPath);
-        if (markerBody(topicContent, CHANGE_INDEX_START, CHANGE_INDEX_END) !== null) {
-          topicContent = upsertIndexEntry(topicContent, CHANGE_INDEX_START, CHANGE_INDEX_END, title, relativeFromFile(topicPath, target), summary);
-          assertSafeDocsTarget(projectRoot, topicPath, true);
-          if (readText(topicPath) !== topicContent) writeTextAtomic(topicPath, topicContent);
-          topicProjectPath = toProjectPath(projectRoot, topicPath);
+        assertSafeDocsTarget(projectRoot, topicPath, true);
+        const originalTopic = readText(topicPath);
+        const nextTopic = upsertIndexEntry(
+          originalTopic,
+          CHANGE_INDEX_START,
+          CHANGE_INDEX_END,
+          '专题变更索引',
+          title,
+          relativeFromFile(topicPath, target),
+          summary,
+        );
+        if (nextTopic !== originalTopic) {
+          writes.push({ path: topicPath, content: nextTopic, isDocs: true });
         }
+        topicProjectPath = toProjectPath(projectRoot, topicPath);
       }
     }
-    return { main: toProjectPath(projectRoot, memoryPath), topic: topicProjectPath };
+    return { writes, indexes: { main: toProjectPath(projectRoot, memoryPath), topic: topicProjectPath } };
   }
 
-  writeTopicDocument(projectRoot, classification.topicPath, classification.topicName);
+  assertSafeDocsTarget(projectRoot, classification.topicPath, false);
+  const topicExisted = existingFile(classification.topicPath);
+  const originalTopic = topicExisted ? readText(classification.topicPath) : '';
+  let nextTopic = ensureTopicStructure(originalTopic, classification.topicName);
   if (classification.kind === 'feature') {
-    let topicContent = readText(classification.topicPath);
-    topicContent = upsertIndexEntry(topicContent, FEATURES_INDEX_START, FEATURES_INDEX_END, title, relativeFromFile(classification.topicPath, target), summary);
-    assertSafeDocsTarget(projectRoot, classification.topicPath, true);
-    if (readText(classification.topicPath) !== topicContent) writeTextAtomic(classification.topicPath, topicContent);
+    nextTopic = upsertIndexEntry(
+      nextTopic,
+      FEATURES_INDEX_START,
+      FEATURES_INDEX_END,
+      '功能与场景索引',
+      title,
+      relativeFromFile(classification.topicPath, target),
+      summary,
+    );
+  }
+  if (classification.kind === 'feature' && nextTopic !== originalTopic) {
+    writes.push({ path: classification.topicPath, content: nextTopic, isDocs: true });
   }
 
-  let memoryContent = ensureMainMemoryStructure(readText(memoryPath), memoryPath, agentsPath);
-  memoryContent = upsertIndexEntry(memoryContent, TOPICS_INDEX_START, TOPICS_INDEX_END, classification.topicName, relativeFromFile(memoryPath, classification.topicPath), summary);
-  assertSafeProjectFile(projectRoot, memoryPath, true);
-  if (readText(memoryPath) !== memoryContent) writeTextAtomic(memoryPath, memoryContent);
-  return { main: toProjectPath(projectRoot, memoryPath), topic: toProjectPath(projectRoot, classification.topicPath) };
+  const nextMemory = upsertIndexEntry(
+    originalMemory,
+    TOPICS_INDEX_START,
+    TOPICS_INDEX_END,
+    '专题索引',
+    classification.topicName,
+    relativeFromFile(memoryPath, classification.topicPath),
+    summary,
+  );
+  if (nextMemory !== originalMemory) {
+    writes.push({ path: memoryPath, content: nextMemory, isDocs: false });
+  }
+  return { writes, indexes: { main: toProjectPath(projectRoot, memoryPath), topic: toProjectPath(projectRoot, classification.topicPath) } };
+}
+
+function commitIndexWrites(projectRoot, writes) {
+  for (const item of writes) {
+    ensureSafeDirectory(projectRoot, path.dirname(item.path));
+    if (item.isDocs) assertSafeDocsTarget(projectRoot, item.path, false);
+    else assertSafeProjectFile(projectRoot, item.path, true);
+    writeTextAtomic(item.path, item.content);
+  }
 }
 
 function normalizeModuleKey(value) {
@@ -170,28 +224,33 @@ function provisionTopic(projectRoot, options) {
   if (!title) {
     fail('建档需要 --title 或 --display-title。');
   }
+  assertNoManagedMarker(title, '--title');
   const summary = compactText(options.summary || `专题记忆：${title}`) || `专题记忆：${title}`;
+  assertNoManagedMarker(summary, '--summary');
   const topicPath = path.join(projectRoot, 'docs', 'memory', `${moduleKey}.md`);
   const lockPath = path.join(projectRoot, '.agents', 'project-memory', 'memory.lock');
   let existed = false;
   let indexUpdated = false;
   withLock(lockPath, () => {
     assertSafeDocsTarget(projectRoot, topicPath, false);
-    existed = existingFile(topicPath);
-    if (!existed) {
-      writeTopicDocument(projectRoot, topicPath, title);
-    }
     const memoryPath = path.resolve(projectRoot, framework.memory);
-    const agentsPath = resolveAgentsPath(projectRoot);
-    const memoryContent = ensureMainMemoryStructure(readText(memoryPath), memoryPath, agentsPath);
+    assertSafeProjectFile(projectRoot, memoryPath, true);
+    const memoryContent = readText(memoryPath);
     const nextMemoryContent = upsertIndexEntry(
       memoryContent,
       TOPICS_INDEX_START,
       TOPICS_INDEX_END,
+      '专题索引',
       title,
       relativeFromFile(memoryPath, topicPath),
       summary,
     );
+    existed = existingFile(topicPath);
+    if (!existed) {
+      ensureSafeDirectory(projectRoot, path.dirname(topicPath));
+      assertSafeDocsTarget(projectRoot, topicPath, false);
+      writeTextAtomic(topicPath, ensureTopicStructure('', title));
+    }
     indexUpdated = nextMemoryContent !== memoryContent;
     if (indexUpdated) {
       assertSafeProjectFile(projectRoot, memoryPath, true);
@@ -215,7 +274,7 @@ function scenePayload(scene) {
   // Compare authored content, not task IDs, timestamps or generated evidence paths.
   const [meta, ...body] = scene.replace(/\r\n/g, '\n').trim().split('\n#### 一、问题/需求');
   const fields = meta.split('\n').filter(line =>
-    /^- (摘要|有效性|信任级别|替代关系|关联记录|关联API|依赖记录|最近核验|复核日期):/.test(line));
+    /^- (摘要|有效性|信任级别|替代关系|关联记录|关联API|依赖记录|最近核验|复核日期|适用范围|生效日期|结束日期):/.test(line));
   return [...fields, ...body].join('\n').replace(/^-[ ]排查路径: .*\n\n/gm, '').trim();
 }
 
@@ -365,12 +424,13 @@ function normalizeHeading(value, label) {
   if (!normalized) {
     fail(`必须提供 ${label}。`);
   }
+  assertNoManagedMarker(normalized, label);
   return normalized;
 }
 
 function controlledField(value, fallback) {
   const body = String(value || '').replace(/\r\n?/g, '\n').trim();
-  if (/^\s{0,3}#{1,4}(?:\s|$)|<!--\s*project-memory:/m.test(body)) {
+  if (/^\s{0,3}#{1,4}(?:\s|$)/m.test(body) || MANAGED_MARKER_RE.test(body)) {
     fail('正文请使用段落或列表，避免写入受管标题或索引标记。');
   }
   return body || fallback;
@@ -380,8 +440,7 @@ function controlledDate(value, label) {
   if (!value) {
     return '未注明';
   }
-  const date = new Date(value);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+  if (!isDate(value)) {
     fail(`${label} 必须使用 YYYY-MM-DD。`);
   }
   return value;
@@ -404,6 +463,7 @@ function controlledReferences(projectRoot, recordPath, value, label, multiple) {
     if (!display || /[\r\n\[\]]/.test(display)) {
       fail(`${label} 包含无效的引用标签。`);
     }
+    assertNoManagedMarker(display, label);
     return `[${markdownLabel(display)}](${relativeFromFile(recordPath, target)})`;
   }).join(', ');
 }
@@ -442,6 +502,7 @@ function pathMemoryInfo(pathRecord) {
   const describe = (node) => `${node.id} ${node.summary} [${node.status}]${node.conclusion ? `：${shortenPathText(node.conclusion, 80)}` : ''}`;
   const summary = shortenPathText(selected.map(describe).join('；'), 360);
   const keywords = shortenPathText(selected.map((node) => `${node.summary}${node.conclusion ? ` ${node.conclusion}` : ''}`).join('；'), 240);
+  assertNoManagedMarker(summary, '路径摘要');
   return { summary, keywords, facts: `- 排查路径: ${summary}` };
 }
 
@@ -455,6 +516,7 @@ const DECISION_FIELDS = [
 function formalTextFields(options) {
   return [
     { label: '标题', value: options.title },
+    { label: '适用范围', value: options.scope },
     { label: '摘要', value: options.summary || options.text },
     { label: '价值评估说明', value: options.assessment },
     { label: '问题/需求', value: options.problem || options.goal },
@@ -500,6 +562,9 @@ function sceneRecord(projectRoot, target, options, title, summary, assessment, s
     authorization = '调用方提供 --confirmed；运行时不验证用户确认 (legacy_flag)。';
   }
   const apiRef = controlledReferences(projectRoot, target, options.api || options['api-doc'], '--api', true);
+  const from = options['valid-from'] && controlledDate(options['valid-from'], '--valid-from');
+  const until = options['valid-until'] && controlledDate(options['valid-until'], '--valid-until');
+  if (from && until && from > until) fail('--valid-until 不能早于 --valid-from。');
 
   return [
     `### ${title}`,
@@ -509,6 +574,9 @@ function sceneRecord(projectRoot, target, options, title, summary, assessment, s
     `- 信任级别: ${trustLevel}`,
     `- 价值评估: ${assessment.value}${assessment.reason ? ` - ${assessment.reason}` : ''}`,
     `- 有效性: ${validity}`,
+    ...(options.scope ? [`- 适用范围: ${normalizeHeading(options.scope, '--scope')}`] : []),
+    ...(from ? [`- 生效日期: ${from}`] : []),
+    ...(until ? [`- 结束日期: ${until}`] : []),
     `- 最近核验: ${controlledDate(options['last-verified'], '--last-verified')}`,
     `- 复核日期: ${controlledDate(options['review-after'], '--review-after')}`,
     `- 替代关系: ${controlledReferences(projectRoot, target, options['superseded-by'], '--superseded-by', false)}`,
@@ -562,8 +630,27 @@ function checkIntegrity(projectRoot) {
     }
   }
 
+  const checkSectionStructure = (content, fileLabel, sections) => {
+    for (const [start, end, headings] of sections) {
+      const marker = inspectMarkerPair(content, start, end);
+      if (marker.status === 'malformed') {
+        errors.push(`${fileLabel} 存在残缺或重复的索引标记：${start}`);
+      } else if (marker.status === 'none') {
+        const sec = findHeadingSection(content, headings);
+        if (sec.status === 'duplicate') {
+          errors.push(`${fileLabel} 存在重复的二级索引标题：## ${sec.matches[0].title}`);
+        }
+      }
+    }
+  };
+  checkSectionStructure(memoryContent, 'docs/MEMORY.md', [
+    [TOPICS_INDEX_START, TOPICS_INDEX_END, ['专题索引']],
+    [CHANGE_INDEX_START, CHANGE_INDEX_END, ['全局变更索引']],
+    [APIS_INDEX_START, APIS_INDEX_END, ['接口契约索引']],
+  ]);
+
   // 检查专题索引链接
-  const topics = parseIndexEntries(memoryContent, TOPICS_INDEX_START, TOPICS_INDEX_END);
+  const topics = parseSectionIndexEntries(memoryContent, TOPICS_INDEX_START, TOPICS_INDEX_END);
   for (const topic of topics) {
     const topicFile = resolveIndexedDocument(projectRoot, memoryPath, topic.href);
     if (!topicFile) {
@@ -571,8 +658,12 @@ function checkIntegrity(projectRoot) {
     } else {
       checkedFilesCount += 1;
       const topicContent = readText(topicFile);
+      checkSectionStructure(topicContent, toProjectPath(projectRoot, topicFile), [
+        [FEATURES_INDEX_START, FEATURES_INDEX_END, ['功能与场景索引']],
+        [CHANGE_INDEX_START, CHANGE_INDEX_END, ['专题变更索引']],
+      ]);
       // 检查专题内的 change 索引
-      const topicChanges = parseIndexEntries(topicContent, CHANGE_INDEX_START, CHANGE_INDEX_END);
+      const topicChanges = parseSectionIndexEntries(topicContent, CHANGE_INDEX_START, CHANGE_INDEX_END);
       for (const change of topicChanges) {
         if (!resolveIndexedDocument(projectRoot, topicFile, change.href)) {
           errors.push(`专题 ${topic.label} 引用的变更记录不存在：${change.label} -> ${change.href}`);
@@ -582,7 +673,7 @@ function checkIntegrity(projectRoot) {
   }
 
   // 检查全局变更索引链接
-  const globalChanges = parseIndexEntries(memoryContent, CHANGE_INDEX_START, CHANGE_INDEX_END);
+  const globalChanges = parseSectionIndexEntries(memoryContent, CHANGE_INDEX_START, CHANGE_INDEX_END);
   for (const change of globalChanges) {
     if (!resolveIndexedDocument(projectRoot, memoryPath, change.href)) {
       errors.push(`主记忆引用的变更记录不存在：${change.label} -> ${change.href}`);
@@ -590,7 +681,7 @@ function checkIntegrity(projectRoot) {
   }
 
   // 检查 API 索引链接
-  const apis = parseIndexEntries(memoryContent, APIS_INDEX_START, APIS_INDEX_END);
+  const apis = parseSectionIndexEntries(memoryContent, APIS_INDEX_START, APIS_INDEX_END);
   for (const api of apis) {
     if (!resolveIndexedDocument(projectRoot, memoryPath, api.href)) {
       errors.push(`主记忆引用的 API 契约文件不存在：${api.label} -> ${api.href}`);
@@ -736,6 +827,8 @@ function appendFormalRecord(projectRoot, options) {
   if (!summary) {
     fail('必须提供 --summary（或 --text）。');
   }
+  assertNoManagedMarker(summary, '--summary');
+  assertNoManagedMarker(assessment.reason, '--assessment');
   const taskId = recordOptions.task ? safeTaskId(recordOptions.task) : null;
   const sourceFiles = sourceFilesForTask(projectRoot, taskId);
   if (sourceFiles.length === 0) {
@@ -753,12 +846,14 @@ function writeScene(projectRoot, framework, target, recordOptions, title, summar
   sourceFiles, pathInfo, taskId, confirmationType) {
   const classification = classifyFormalTarget(projectRoot, target);
   let record = sceneRecord(projectRoot, target, recordOptions, title, summary, assessment, sourceFiles, pathInfo, null);
-  ensureSafeDirectory(projectRoot, path.dirname(target));
-  const current = existingFile(target) ? readText(target) : `# ${path.basename(target, '.md')}\n`;
+  const current = existingFile(target)
+    ? readText(target)
+    : (classification.kind === 'topic' ? ensureTopicStructure('', classification.topicName) : `# ${path.basename(target, '.md')}\n`);
   const next = appendSceneRecord(current, title, record, recordOptions.replace === true);
   if (next.action === 'duplicate') {
-    const indexes = updateIndexes(projectRoot, framework, target, classification, title, summary, null);
-    return { status: 'duplicate', confirmation_type: confirmationType, receipt_id: recordOptions.receipt_id, target: toProjectPath(projectRoot, target), task: taskId, assessment: { value: assessment.value, reason: assessment.reason }, path_summary: pathInfo.summary, indexes };
+    const plan = planIndexUpdates(projectRoot, framework, target, classification, title, summary, null);
+    commitIndexWrites(projectRoot, plan.writes);
+    return { status: 'duplicate', confirmation_type: confirmationType, receipt_id: recordOptions.receipt_id, target: toProjectPath(projectRoot, target), task: taskId, assessment: { value: assessment.value, reason: assessment.reason }, path_summary: pathInfo.summary, indexes: plan.indexes };
   }
   if (next.action === 'requires_replace_confirmation') {
     return { status: 'requires_replace_confirmation', confirmation_type: confirmationType, receipt_id: recordOptions.receipt_id, target: toProjectPath(projectRoot, target), task: taskId, assessment: { value: assessment.value, reason: assessment.reason }, hint: '同标题场景内容有变化。先合并仍有效的事实并核对历史，再用 --replace 和 --change-record 明确替换，或另建记录并关联旧文。' };
@@ -769,9 +864,13 @@ function writeScene(projectRoot, framework, target, recordOptions, title, summar
     next.content = appendSceneRecord(current, title, record, true).content;
   }
   assertSafeDocsTarget(projectRoot, target, false);
+  // Pre-validate and plan all index updates before writing the detail file to avoid orphan writes on error.
+  const plan = planIndexUpdates(projectRoot, framework, target, classification, title, summary, null);
+  ensureSafeDirectory(projectRoot, path.dirname(target));
+  assertSafeDocsTarget(projectRoot, target, false);
   writeTextAtomic(target, next.content);
-  const indexes = updateIndexes(projectRoot, framework, target, classification, title, summary, null);
-  return { status: 'archived', action: next.action, confirmation_type: confirmationType, receipt_id: recordOptions.receipt_id, target: toProjectPath(projectRoot, target), task: taskId, assessment: { value: assessment.value, reason: assessment.reason }, path_summary: pathInfo.summary, indexes };
+  commitIndexWrites(projectRoot, plan.writes);
+  return { status: 'archived', action: next.action, confirmation_type: confirmationType, receipt_id: recordOptions.receipt_id, target: toProjectPath(projectRoot, target), task: taskId, assessment: { value: assessment.value, reason: assessment.reason }, path_summary: pathInfo.summary, indexes: plan.indexes };
 }
 
 module.exports = {

@@ -4,8 +4,8 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { ARCHIVE_SCHEMA, ARCHIVE_GENERATOR, ARCHIVE_MANIFEST_FILE, TEXT_EXTENSIONS } = require('./constants');
 const { fail } = require('./errors');
-const { fs, path, readText, writeJsonAtomic, existingFile, toProjectPath, ensureSafeDirectory, assertSafeExistingDirectory, assertSafeProjectFile, runtimePaths } = require('./filesystem');
-const { isSafeTaskId, taskDirectory, taskPathForManagedFile, readTaskManifest, refreshTaskManifest, inspectManagedTaskFiles, safeManagedTaskFilename } = require('./tasks');
+const { fs, path, readText, writeJsonAtomic, existingFile, toProjectPath, ensureSafeDirectory, assertSafeExistingDirectory, assertSafeProjectFile, removeOwnedDirectory, runtimePaths } = require('./filesystem');
+const { isSafeTaskId, taskDirectory, taskPathForManagedFile, readTaskManifest, readTaskPath, inspectManagedTaskFiles, safeManagedTaskFilename } = require('./tasks');
 
 function isoWeek(date) {
   const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -136,7 +136,7 @@ function copyTaskTextToStaging(projectRoot, taskDirectoryPath, stagingTaskPath, 
 
 function compressStagingDirectory(stagingRootPath, zipPath) {
   const command = `Compress-Archive -Path ${quotePowerShell(path.join(stagingRootPath, '*'))} -DestinationPath ${quotePowerShell(zipPath)}`;
-  execFileSync('powershell', ['-Command', command], { stdio: 'pipe' });
+  execFileSync('powershell', ['-NoProfile','-NonInteractive','-Command', "$ErrorActionPreference='Stop';"+command], { stdio:'pipe', windowsHide:true });
 }
 
 function copyExistingArchiveToStaging(bucket, stagingRootPath) {
@@ -144,7 +144,18 @@ function copyExistingArchiveToStaging(bucket, stagingRootPath) {
     return;
   }
   const command = `Expand-Archive -LiteralPath ${quotePowerShell(bucket.zipPath)} -DestinationPath ${quotePowerShell(stagingRootPath)} -Force`;
-  execFileSync('powershell', ['-Command', command], { stdio: 'pipe' });
+  execFileSync('powershell', ['-NoProfile','-NonInteractive','-Command', "$ErrorActionPreference='Stop';"+command], { stdio:'pipe', windowsHide:true });
+}
+
+// Never retire source material until the new ZIP can restore every managed file,
+// including older tasks already in the same week.
+function verifyRestoredArchive(staging, zipPath, tasks) {
+  const restored = path.join(staging, 'verify');
+  copyExistingArchiveToStaging({zipPath},restored);
+  for (const task of tasks) for (const name of task.files) {
+    const file = taskPathForManagedFile(path.join(restored,task.task_id),name);
+    if (!sameMetadata(fileMetadata(file),task.file_metadata[name])) fail('归档回读与受管文件不一致。');
+  }
 }
 
 function removeStagingArtifacts(stagingRootPath, stagedZipPath) {
@@ -155,7 +166,7 @@ function removeStagingArtifacts(stagingRootPath, stagedZipPath) {
     }
     try {
       if (recursive) {
-        fs.rmSync(target, { recursive: true, force: false });
+        removeOwnedDirectory(path.dirname(stagedZipPath),target);
       } else {
         fs.unlinkSync(target);
       }
@@ -219,7 +230,9 @@ function removeTaskDirectory(projectRoot, candidate, expectedFileMetadata) {
     if (!removable.ok) {
       return removable;
     }
-    fs.rmSync(candidate.directory, { recursive: true, force: false });
+    if (!require('./activity').retirement(projectRoot)(candidate.taskId,candidate.manifest))
+      return {ok:false,reason:'task_reopened'};
+    removeOwnedDirectory(runtimePaths(projectRoot).temp,candidate.directory,candidate.manifest.managed_files);
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: `source_cleanup_failed: ${error.message}` };
@@ -326,6 +339,7 @@ function taskArchiveCandidates(projectRoot) {
     return { candidates: [], skipped: [] };
   }
   const cutoff = Date.now() - (7 * 24 * 60 * 60 * 1000);
+  let eligible;
   const candidates = [];
   const skipped = [];
   for (const entry of fs.readdirSync(paths.temp, { withFileTypes: true })) {
@@ -345,7 +359,12 @@ function taskArchiveCandidates(projectRoot) {
     }
     let manifest;
     try {
-      manifest = refreshTaskManifest(projectRoot, entry.name).manifest;
+      manifest = readTaskManifest(projectRoot, entry.name);
+      if (manifest && parseTimestamp(manifest.last_activity_at) > cutoff) continue;
+      if (manifest && readTaskPath(projectRoot,entry.name)?.nodes.some(n => n.status === '待确认')) {
+        skipped.push({ task:entry.name, reason:'active_or_unverified' });
+        continue;
+      }
     } catch (error) {
       skipped.push({ path: toProjectPath(projectRoot, taskPath), reason: `invalid_task_manifest: ${error.message}` });
       continue;
@@ -355,10 +374,18 @@ function taskArchiveCandidates(projectRoot) {
       continue;
     }
     const activityAt = parseTimestamp(manifest.last_activity_at);
-    if (activityAt === null || activityAt > cutoff) {
+    if (activityAt === null) continue;
+    eligible ??= require('./activity').retirementCandidates(projectRoot);
+    if (!eligible(entry.name,manifest)) {
+      skipped.push({ task:entry.name, reason:'active_or_unverified' });
       continue;
     }
     const inspected = inspectManagedTaskFiles(projectRoot, entry.name);
+    if (inspected.latest_activity_at > manifest.last_activity_at ||
+        JSON.stringify(['task.json', ...inspected.files].sort()) !== JSON.stringify(manifest.managed_files)) {
+      skipped.push({ task:entry.name, reason:'unregistered_or_changed_evidence' });
+      continue;
+    }
     if (inspected.unknown.length > 0) {
       skipped.push({ path: toProjectPath(projectRoot, taskPath), reason: 'task_contains_unmanaged_files', files: inspected.unknown });
       continue;
@@ -368,7 +395,7 @@ function taskArchiveCandidates(projectRoot) {
   return { candidates, skipped };
 }
 
-function rotate(projectRoot) {
+function rotate(projectRoot, limit = Infinity) {
   const paths = runtimePaths(projectRoot);
   ensureSafeDirectory(projectRoot, paths.runtime);
   ensureSafeDirectory(projectRoot, paths.temp);
@@ -380,8 +407,15 @@ function rotate(projectRoot) {
   ensureSafeDirectory(projectRoot, paths.staging);
   const archived = [];
   const skipped = [...selection.skipped];
+  // An incomplete or manually edited older week must not block unrelated weeks.
+  const blockedWeeks = new Set();
   for (const candidate of selection.candidates) {
+    if (archived.length >= limit) break;
     const week = isoWeek(new Date(candidate.activityAt));
+    if (blockedWeeks.has(week)) {
+      skipped.push({task:candidate.taskId,reason:'week_unavailable'});
+      continue;
+    }
     const bucket = archiveBucket(projectRoot, week);
     const bucketExists = fs.existsSync(bucket.directory);
     if (bucketExists) {
@@ -403,10 +437,12 @@ function rotate(projectRoot) {
       }
     }
     if (bucketExists && (!manifest || !zipExists || !archiveManifestMatchesZip(manifest, bucket.zipPath))) {
+      blockedWeeks.add(week);
       skipped.push({ task: candidate.taskId, reason: 'unknown_or_incomplete_archive_bucket', bucket: toProjectPath(projectRoot, bucket.directory) });
       continue;
     }
     if (bucketExists && !bucketHasOnlyGeneratedFiles(bucket)) {
+      blockedWeeks.add(week);
       skipped.push({ task: candidate.taskId, reason: 'bucket_contains_unknown_files', bucket: toProjectPath(projectRoot, bucket.directory) });
       continue;
     }
@@ -429,7 +465,7 @@ function rotate(projectRoot) {
     const stagingRootPath = path.join(paths.staging, `${week}-${candidate.taskId}-${process.pid}-${Date.now()}`);
     const stagingContentPath = path.join(stagingRootPath, 'content');
     const stagingTaskPath = path.join(stagingContentPath, candidate.taskId);
-    const stagingId = `${week}-${candidate.taskId}-${process.pid}-${Date.now()}`;
+    const stagingId = path.basename(stagingRootPath);
     const stagedZipPath = path.join(paths.staging, `${stagingId}.zip`);
     const stagedManifestPath = path.join(stagingRootPath, ARCHIVE_MANIFEST_FILE);
     if (fs.existsSync(stagingRootPath)) {
@@ -463,7 +499,8 @@ function rotate(projectRoot) {
       if (!zip || zip.size < 1) {
         fail('生成的 ZIP 归档为空或不可读。');
       }
-      manifest.tasks.push({ task_id: candidate.taskId, activity_at: candidate.manifest.last_activity_at, archived_at: new Date().toISOString(), files, file_metadata: fileMetadataByName });
+      manifest.tasks.push({ task_id: candidate.taskId, retention:'closed-v1', activity_at: candidate.manifest.last_activity_at, archived_at: new Date().toISOString(), files, file_metadata: fileMetadataByName });
+      verifyRestoredArchive(stagingRootPath,stagedZipPath,manifest.tasks);
       manifest.zip = { name: bucket.zipName, sha256: zip.sha256, size: zip.size };
       manifest.updated_at = new Date().toISOString();
       writeJsonAtomic(stagedManifestPath, manifest);
@@ -482,6 +519,7 @@ function rotate(projectRoot) {
         skipped.push({ task: candidate.taskId, reason: `archive_committed_source_cleanup_failed: ${error.message}`, archive: toProjectPath(projectRoot, bucket.zipPath), ...(stagingFailures.length > 0 ? { staging_cleanup_failures: stagingFailures } : {}) });
         continue;
       }
+      blockedWeeks.add(week);
       const bucketCleanupFailure = !bucketExists ? removeEmptyCreatedBucket(bucket) : null;
       skipped.push({ task: candidate.taskId, reason: `archive_failed: ${error.message}`, ...(bucketCleanupFailure ? { bucket_cleanup_failure: bucketCleanupFailure } : {}), ...(stagingFailures.length > 0 ? { staging_cleanup_failures: stagingFailures } : {}) });
     }
@@ -556,10 +594,18 @@ function cleanup(projectRoot) {
   }
   known.sort((left, right) => weekSortValue(path.basename(right.directory)) - weekSortValue(path.basename(left.directory)));
   const expired = known.slice(7);
+  const eligible = expired.length && require('./activity').retirement(projectRoot);
   const deleted = [];
   const deletionFailures = [];
   for (const bucket of expired) {
     try {
+      const manifest = readArchiveManifest(projectRoot,bucket.manifestPath,path.basename(bucket.directory));
+      if (!manifest?.tasks.length || !bucketHasOnlyGeneratedFiles(bucket) || !archiveManifestMatchesZip(manifest,bucket.zipPath) ||
+          manifest.tasks.some(t => t.retention !== 'closed-v1' || !eligible(t.task_id) || fs.existsSync(taskDirectory(projectRoot,t.task_id)) ||
+            !(Date.parse(t.archived_at) < Date.now() - 49 * 86400000))) {
+        skipped.push({path:toProjectPath(projectRoot,bucket.directory),reason:'protected_archive'});
+        continue;
+      }
       fs.unlinkSync(bucket.zipPath);
       fs.unlinkSync(bucket.manifestPath);
       fs.rmdirSync(bucket.directory);

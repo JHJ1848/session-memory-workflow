@@ -1,0 +1,924 @@
+{
+  "date": "2026-12-29",
+  "node": "24.11.1",
+  "baseline": "326444d8a1d0bdd0561fb6a979b6f34cb789200c",
+  "candidate": "working tree, unreleased",
+  "sourceSha256LF": {
+    "scripts/longmemeval.js": "b1c108ff939b0e3dcda8e1763eccd2ddbf3a2696ac23c117fce25ead1c4dc44e",
+    "benchmarks/retrieval.js": "d74b5b1ad8c00b0ee0cd648e64821e28f700357514a08413b932f2747433d031",
+    "benchmarks/project.js": "0164d3edc3eeb145a161c18df033fe4dea27d6e29aeaff927921b728a59702da",
+    "skills/project-memory/scripts/runtime/retrieval-query.js": "a33bd19e2fbf18ecb1b6a78ea5b264d07b72e245c86af6125bbcf9c14fda7cc7",
+    "skills/project-memory/scripts/runtime/retrieval-verdict.js": "8778dfe87b62258feb83892c495d01789544fc875b60766fe03850d6cda6a53e",
+    "skills/project-memory/scripts/runtime/retrieval.js": "d18b462aec7dd31e505050373ad46e4541df0796a294ade0f324c299ab98144b",
+    "skills/project-memory/scripts/runtime/records.js": "72bb34ec137a90332f902e69e9070b26107d0d7fe233e7fad4cb148035a3385f",
+    "skills/project-memory/scripts/runtime/framework.js": "f8dd1160e00ce154e1cc51cfbc593c6f5739b1c2a781f1f30bbc68505e01f618",
+    "skills/project-memory/scripts/runtime/scenes.js": "edaf7a5b7db349f4311acaed7d279328e6199032205ee7da2d73fb98f05b83db",
+    "skills/project-memory/scripts/runtime/markdown-outline.js": "f4800301f3ed7d20b45f4e11689ab9e6561b26111cbef2ba7f4b3129d396bb71",
+    "skills/project-memory/scripts/runtime/constants.js": "31b51e938b8e9795cdc8499c2dea92703236fa87f6fe489aff87d2bccb5670d5",
+    "skills/project-memory/scripts/runtime/errors.js": "de166f2f91efeb836f9878bff4ff45132f47c8c72427f1fad2fc35c02321a77b"
+  },
+  "data": {
+    "s": {
+      "source": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json",
+      "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+    },
+    "m": {
+      "source": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_m_cleaned.json",
+      "selection": "First 20 complete records from a byte range. Only these records were hashed."
+    },
+    "locomo": {
+      "source": "https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json",
+      "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4"
+    }
+  },
+  "results": {
+    "s": {
+      "dataset": "longmemeval",
+      "k": 5,
+      "seen": 500,
+      "candidateSessions": 23867,
+      "normalizedInputSha256": "3877978ce364a7e2d4299819d362ad853c37341c1d044a06857710d543586a72",
+      "skipped": {
+        "abstention": 30,
+        "adversarial": 0,
+        "unresolved": 0,
+        "missing": 0
+      },
+      "duplicateIdQuestions": 12,
+      "noAnswerWithFive": 30,
+      "all": {
+        "questions": 470,
+        "overK": 3,
+        "common": 672,
+        "lostExcerpt": 37,
+        "gainedExcerpt": 38,
+        "old": {
+          "recall5": 0.8147163,
+          "full": 345,
+          "mrr": 0.8125205,
+          "meanChars": 4416.8382979,
+          "unranked": 0,
+          "rankedOutside5": 125,
+          "full3": 308,
+          "markedSessions": 845,
+          "selectedMarked": 683,
+          "excerptHits": 564
+        },
+        "queryOnly": {
+          "recall5": 0.8657092,
+          "full": 368,
+          "mrr": 0.8636688,
+          "meanChars": 3714.8425532,
+          "unranked": 6,
+          "rankedOutside5": 96,
+          "full3": 336,
+          "markedSessions": 845,
+          "selectedMarked": 726,
+          "excerptHits": 596
+        },
+        "current": {
+          "recall5": 0.8657092,
+          "full": 368,
+          "mrr": 0.8636688,
+          "meanChars": 3714.8425532,
+          "unranked": 6,
+          "rankedOutside5": 96,
+          "full3": 336,
+          "markedSessions": 845,
+          "selectedMarked": 726,
+          "excerptHits": 596
+        },
+        "gained": 30,
+        "lost": 7
+      },
+      "multiEvidence": {
+        "questions": 300,
+        "overK": 3,
+        "common": 539,
+        "lostExcerpt": 26,
+        "gainedExcerpt": 33,
+        "old": {
+          "recall5": 0.8263889,
+          "full": 210,
+          "mrr": 0.8673552,
+          "meanChars": 4404,
+          "unranked": 0,
+          "rankedOutside5": 90,
+          "full3": 183,
+          "markedSessions": 675,
+          "selectedMarked": 548,
+          "excerptHits": 447
+        },
+        "queryOnly": {
+          "recall5": 0.8662778,
+          "full": 221,
+          "mrr": 0.9087807,
+          "meanChars": 3728.0933333,
+          "unranked": 6,
+          "rankedOutside5": 73,
+          "full3": 198,
+          "markedSessions": 675,
+          "selectedMarked": 579,
+          "excerptHits": 474
+        },
+        "current": {
+          "recall5": 0.8662778,
+          "full": 221,
+          "mrr": 0.9087807,
+          "meanChars": 3728.0933333,
+          "unranked": 6,
+          "rankedOutside5": 73,
+          "full3": 198,
+          "markedSessions": 675,
+          "selectedMarked": 579,
+          "excerptHits": 474
+        },
+        "gained": 16,
+        "lost": 5
+      },
+      "categories": {
+        "single-session-user": {
+          "questions": 64,
+          "overK": 0,
+          "common": 60,
+          "lostExcerpt": 5,
+          "gainedExcerpt": 3,
+          "old": {
+            "recall5": 0.9375,
+            "full": 60,
+            "mrr": 0.9020783,
+            "meanChars": 4152.625,
+            "unranked": 0,
+            "rankedOutside5": 4,
+            "full3": 58,
+            "markedSessions": 64,
+            "selectedMarked": 60,
+            "excerptHits": 53
+          },
+          "queryOnly": {
+            "recall5": 0.96875,
+            "full": 62,
+            "mrr": 0.903559,
+            "meanChars": 3213.015625,
+            "unranked": 0,
+            "rankedOutside5": 2,
+            "full3": 60,
+            "markedSessions": 64,
+            "selectedMarked": 62,
+            "excerptHits": 52
+          },
+          "current": {
+            "recall5": 0.96875,
+            "full": 62,
+            "mrr": 0.903559,
+            "meanChars": 3213.015625,
+            "unranked": 0,
+            "rankedOutside5": 2,
+            "full3": 60,
+            "markedSessions": 64,
+            "selectedMarked": 62,
+            "excerptHits": 52
+          },
+          "gained": 2,
+          "lost": 0
+        },
+        "multi-session": {
+          "questions": 121,
+          "overK": 0,
+          "common": 216,
+          "lostExcerpt": 18,
+          "gainedExcerpt": 21,
+          "old": {
+            "recall5": 0.7515152,
+            "full": 68,
+            "mrr": 0.8240741,
+            "meanChars": 4282.768595,
+            "unranked": 0,
+            "rankedOutside5": 53,
+            "full3": 53,
+            "markedSessions": 305,
+            "selectedMarked": 221,
+            "excerptHits": 165
+          },
+          "queryOnly": {
+            "recall5": 0.8264463,
+            "full": 76,
+            "mrr": 0.9033845,
+            "meanChars": 3601.8595041,
+            "unranked": 4,
+            "rankedOutside5": 41,
+            "full3": 62,
+            "markedSessions": 305,
+            "selectedMarked": 246,
+            "excerptHits": 182
+          },
+          "current": {
+            "recall5": 0.8264463,
+            "full": 76,
+            "mrr": 0.9033845,
+            "meanChars": 3601.8595041,
+            "unranked": 4,
+            "rankedOutside5": 41,
+            "full3": 62,
+            "markedSessions": 305,
+            "selectedMarked": 246,
+            "excerptHits": 182
+          },
+          "gained": 10,
+          "lost": 2
+        },
+        "single-session-preference": {
+          "questions": 30,
+          "overK": 0,
+          "common": 12,
+          "lostExcerpt": 3,
+          "gainedExcerpt": 0,
+          "old": {
+            "recall5": 0.4666667,
+            "full": 14,
+            "mrr": 0.313456,
+            "meanChars": 4270.6666667,
+            "unranked": 0,
+            "rankedOutside5": 16,
+            "full3": 9,
+            "markedSessions": 30,
+            "selectedMarked": 14,
+            "excerptHits": 11
+          },
+          "queryOnly": {
+            "recall5": 0.5,
+            "full": 15,
+            "mrr": 0.3590478,
+            "meanChars": 3715.8333333,
+            "unranked": 0,
+            "rankedOutside5": 15,
+            "full3": 12,
+            "markedSessions": 30,
+            "selectedMarked": 15,
+            "excerptHits": 9
+          },
+          "current": {
+            "recall5": 0.5,
+            "full": 15,
+            "mrr": 0.3590478,
+            "meanChars": 3715.8333333,
+            "unranked": 0,
+            "rankedOutside5": 15,
+            "full3": 12,
+            "markedSessions": 30,
+            "selectedMarked": 15,
+            "excerptHits": 9
+          },
+          "gained": 3,
+          "lost": 2
+        },
+        "temporal-reasoning": {
+          "questions": 127,
+          "overK": 3,
+          "common": 201,
+          "lostExcerpt": 1,
+          "gainedExcerpt": 9,
+          "old": {
+            "recall5": 0.8069554,
+            "full": 89,
+            "mrr": 0.8263025,
+            "meanChars": 4391.5669291,
+            "unranked": 0,
+            "rankedOutside5": 38,
+            "full3": 79,
+            "markedSessions": 248,
+            "selectedMarked": 205,
+            "excerptHits": 174
+          },
+          "queryOnly": {
+            "recall5": 0.833727,
+            "full": 92,
+            "mrr": 0.8474232,
+            "meanChars": 3821.0866142,
+            "unranked": 2,
+            "rankedOutside5": 33,
+            "full3": 82,
+            "markedSessions": 248,
+            "selectedMarked": 211,
+            "excerptHits": 188
+          },
+          "current": {
+            "recall5": 0.833727,
+            "full": 92,
+            "mrr": 0.8474232,
+            "meanChars": 3821.0866142,
+            "unranked": 2,
+            "rankedOutside5": 33,
+            "full3": 82,
+            "markedSessions": 248,
+            "selectedMarked": 211,
+            "excerptHits": 188
+          },
+          "gained": 6,
+          "lost": 3
+        },
+        "knowledge-update": {
+          "questions": 72,
+          "overK": 0,
+          "common": 137,
+          "lostExcerpt": 7,
+          "gainedExcerpt": 3,
+          "old": {
+            "recall5": 0.9652778,
+            "full": 68,
+            "mrr": 0.9554398,
+            "meanChars": 4499.9305556,
+            "unranked": 0,
+            "rankedOutside5": 4,
+            "full3": 66,
+            "markedSessions": 142,
+            "selectedMarked": 137,
+            "excerptHits": 122
+          },
+          "queryOnly": {
+            "recall5": 0.9722222,
+            "full": 69,
+            "mrr": 0.9805556,
+            "meanChars": 3754.9027778,
+            "unranked": 0,
+            "rankedOutside5": 3,
+            "full3": 69,
+            "markedSessions": 142,
+            "selectedMarked": 138,
+            "excerptHits": 119
+          },
+          "current": {
+            "recall5": 0.9722222,
+            "full": 69,
+            "mrr": 0.9805556,
+            "meanChars": 3754.9027778,
+            "unranked": 0,
+            "rankedOutside5": 3,
+            "full3": 69,
+            "markedSessions": 142,
+            "selectedMarked": 138,
+            "excerptHits": 119
+          },
+          "gained": 1,
+          "lost": 0
+        },
+        "single-session-assistant": {
+          "questions": 56,
+          "overK": 0,
+          "common": 46,
+          "lostExcerpt": 3,
+          "gainedExcerpt": 2,
+          "old": {
+            "recall5": 0.8214286,
+            "full": 46,
+            "mrr": 0.7375515,
+            "meanChars": 5037.2678571,
+            "unranked": 0,
+            "rankedOutside5": 10,
+            "full3": 43,
+            "markedSessions": 56,
+            "selectedMarked": 46,
+            "excerptHits": 39
+          },
+          "queryOnly": {
+            "recall5": 0.9642857,
+            "full": 54,
+            "mrr": 0.8891582,
+            "meanChars": 4239.5,
+            "unranked": 0,
+            "rankedOutside5": 2,
+            "full3": 51,
+            "markedSessions": 56,
+            "selectedMarked": 54,
+            "excerptHits": 46
+          },
+          "current": {
+            "recall5": 0.9642857,
+            "full": 54,
+            "mrr": 0.8891582,
+            "meanChars": 4239.5,
+            "unranked": 0,
+            "rankedOutside5": 2,
+            "full3": 51,
+            "markedSessions": 56,
+            "selectedMarked": 54,
+            "excerptHits": 46
+          },
+          "gained": 8,
+          "lost": 0
+        }
+      }
+    },
+    "m": {
+      "dataset": "longmemeval",
+      "k": 5,
+      "seen": 20,
+      "candidateSessions": 9511,
+      "normalizedInputSha256": "4077c39896ae667a5e010252cd9c7c5948636266e9b9f53a09d5ba8d6fcd44ac",
+      "skipped": {
+        "abstention": 0,
+        "adversarial": 0,
+        "unresolved": 0,
+        "missing": 0
+      },
+      "duplicateIdQuestions": 19,
+      "noAnswerWithFive": 0,
+      "all": {
+        "questions": 20,
+        "overK": 0,
+        "common": 12,
+        "lostExcerpt": 2,
+        "gainedExcerpt": 0,
+        "old": {
+          "recall5": 0.6,
+          "full": 12,
+          "mrr": 0.4387236,
+          "meanChars": 5732.3,
+          "unranked": 0,
+          "rankedOutside5": 8,
+          "full3": 9,
+          "markedSessions": 20,
+          "selectedMarked": 12,
+          "excerptHits": 11
+        },
+        "queryOnly": {
+          "recall5": 0.8,
+          "full": 16,
+          "mrr": 0.6571455,
+          "meanChars": 4783.1,
+          "unranked": 0,
+          "rankedOutside5": 4,
+          "full3": 14,
+          "markedSessions": 20,
+          "selectedMarked": 16,
+          "excerptHits": 12
+        },
+        "current": {
+          "recall5": 0.8,
+          "full": 16,
+          "mrr": 0.6571455,
+          "meanChars": 4783.1,
+          "unranked": 0,
+          "rankedOutside5": 4,
+          "full3": 14,
+          "markedSessions": 20,
+          "selectedMarked": 16,
+          "excerptHits": 12
+        },
+        "gained": 4,
+        "lost": 0
+      },
+      "multiEvidence": {
+        "questions": 0,
+        "overK": 0,
+        "common": 0,
+        "lostExcerpt": 0,
+        "gainedExcerpt": 0,
+        "old": {
+          "recall5": null,
+          "full": 0,
+          "mrr": null,
+          "meanChars": null,
+          "unranked": 0,
+          "rankedOutside5": 0,
+          "full3": 0,
+          "markedSessions": 0,
+          "selectedMarked": 0,
+          "excerptHits": 0
+        },
+        "queryOnly": {
+          "recall5": null,
+          "full": 0,
+          "mrr": null,
+          "meanChars": null,
+          "unranked": 0,
+          "rankedOutside5": 0,
+          "full3": 0,
+          "markedSessions": 0,
+          "selectedMarked": 0,
+          "excerptHits": 0
+        },
+        "current": {
+          "recall5": null,
+          "full": 0,
+          "mrr": null,
+          "meanChars": null,
+          "unranked": 0,
+          "rankedOutside5": 0,
+          "full3": 0,
+          "markedSessions": 0,
+          "selectedMarked": 0,
+          "excerptHits": 0
+        },
+        "gained": 0,
+        "lost": 0
+      },
+      "categories": {
+        "single-session-assistant": {
+          "questions": 20,
+          "overK": 0,
+          "common": 12,
+          "lostExcerpt": 2,
+          "gainedExcerpt": 0,
+          "old": {
+            "recall5": 0.6,
+            "full": 12,
+            "mrr": 0.4387236,
+            "meanChars": 5732.3,
+            "unranked": 0,
+            "rankedOutside5": 8,
+            "full3": 9,
+            "markedSessions": 20,
+            "selectedMarked": 12,
+            "excerptHits": 11
+          },
+          "queryOnly": {
+            "recall5": 0.8,
+            "full": 16,
+            "mrr": 0.6571455,
+            "meanChars": 4783.1,
+            "unranked": 0,
+            "rankedOutside5": 4,
+            "full3": 14,
+            "markedSessions": 20,
+            "selectedMarked": 16,
+            "excerptHits": 12
+          },
+          "current": {
+            "recall5": 0.8,
+            "full": 16,
+            "mrr": 0.6571455,
+            "meanChars": 4783.1,
+            "unranked": 0,
+            "rankedOutside5": 4,
+            "full3": 14,
+            "markedSessions": 20,
+            "selectedMarked": 16,
+            "excerptHits": 12
+          },
+          "gained": 4,
+          "lost": 0
+        }
+      }
+    },
+    "locomo": {
+      "dataset": "locomo",
+      "k": 5,
+      "seen": 1986,
+      "candidateSessions": 55014,
+      "normalizedInputSha256": "67dc95d40c3c27a6bd62f60e2c116304a69438d07bfbc085f964b2a89a2df53f",
+      "skipped": {
+        "abstention": 0,
+        "adversarial": 446,
+        "unresolved": 9,
+        "missing": 4
+      },
+      "duplicateIdQuestions": 0,
+      "noAnswerWithFive": 0,
+      "all": {
+        "questions": 1527,
+        "overK": 12,
+        "common": 1356,
+        "lostExcerpt": 116,
+        "gainedExcerpt": 68,
+        "old": {
+          "recall5": 0.784383,
+          "full": 1099,
+          "mrr": 0.7105802,
+          "meanChars": 2587.5166994,
+          "unranked": 0,
+          "rankedOutside5": 428,
+          "full3": 1005,
+          "markedSessions": 2089,
+          "selectedMarked": 1441,
+          "excerptHits": 846
+        },
+        "queryOnly": {
+          "recall5": 0.8346579,
+          "full": 1180,
+          "mrr": 0.7743746,
+          "meanChars": 1625.3857236,
+          "unranked": 1,
+          "rankedOutside5": 346,
+          "full3": 1111,
+          "markedSessions": 2089,
+          "selectedMarked": 1536,
+          "excerptHits": 827
+        },
+        "current": {
+          "recall5": 0.8346579,
+          "full": 1180,
+          "mrr": 0.7743746,
+          "meanChars": 1626.3935822,
+          "unranked": 1,
+          "rankedOutside5": 346,
+          "full3": 1111,
+          "markedSessions": 2089,
+          "selectedMarked": 1536,
+          "excerptHits": 827
+        },
+        "gained": 110,
+        "lost": 29
+      },
+      "multiEvidence": {
+        "questions": 326,
+        "overK": 12,
+        "common": 332,
+        "lostExcerpt": 42,
+        "gainedExcerpt": 13,
+        "old": {
+          "recall5": 0.4747018,
+          "full": 56,
+          "mrr": 0.6059081,
+          "meanChars": 2514.4141104,
+          "unranked": 0,
+          "rankedOutside5": 270,
+          "full3": 37,
+          "markedSessions": 888,
+          "selectedMarked": 398,
+          "excerptHits": 186
+        },
+        "queryOnly": {
+          "recall5": 0.5169405,
+          "full": 74,
+          "mrr": 0.6416008,
+          "meanChars": 1389.8374233,
+          "unranked": 1,
+          "rankedOutside5": 251,
+          "full3": 51,
+          "markedSessions": 888,
+          "selectedMarked": 430,
+          "excerptHits": 155
+        },
+        "current": {
+          "recall5": 0.5169405,
+          "full": 74,
+          "mrr": 0.6416008,
+          "meanChars": 1390.5981595,
+          "unranked": 1,
+          "rankedOutside5": 251,
+          "full3": 51,
+          "markedSessions": 888,
+          "selectedMarked": 430,
+          "excerptHits": 155
+        },
+        "gained": 28,
+        "lost": 10
+      },
+      "categories": {
+        "category-2": {
+          "questions": 320,
+          "overK": 0,
+          "common": 263,
+          "lostExcerpt": 25,
+          "gainedExcerpt": 8,
+          "old": {
+            "recall5": 0.7848958,
+            "full": 243,
+            "mrr": 0.6458455,
+            "meanChars": 2461.934375,
+            "unranked": 0,
+            "rankedOutside5": 77,
+            "full3": 215,
+            "markedSessions": 352,
+            "selectedMarked": 272,
+            "excerptHits": 206
+          },
+          "queryOnly": {
+            "recall5": 0.8848958,
+            "full": 276,
+            "mrr": 0.7597974,
+            "meanChars": 1546.5625,
+            "unranked": 0,
+            "rankedOutside5": 44,
+            "full3": 258,
+            "markedSessions": 352,
+            "selectedMarked": 306,
+            "excerptHits": 203
+          },
+          "current": {
+            "recall5": 0.8848958,
+            "full": 276,
+            "mrr": 0.7597974,
+            "meanChars": 1546.5625,
+            "unranked": 0,
+            "rankedOutside5": 44,
+            "full3": 258,
+            "markedSessions": 352,
+            "selectedMarked": 306,
+            "excerptHits": 203
+          },
+          "gained": 40,
+          "lost": 7
+        },
+        "category-3": {
+          "questions": 89,
+          "overK": 3,
+          "common": 56,
+          "lostExcerpt": 4,
+          "gainedExcerpt": 2,
+          "old": {
+            "recall5": 0.5076913,
+            "full": 37,
+            "mrr": 0.491701,
+            "meanChars": 2589.5280899,
+            "unranked": 0,
+            "rankedOutside5": 52,
+            "full3": 30,
+            "markedSessions": 156,
+            "selectedMarked": 64,
+            "excerptHits": 24
+          },
+          "queryOnly": {
+            "recall5": 0.5619984,
+            "full": 42,
+            "mrr": 0.534544,
+            "meanChars": 1347.7977528,
+            "unranked": 0,
+            "rankedOutside5": 47,
+            "full3": 37,
+            "markedSessions": 156,
+            "selectedMarked": 69,
+            "excerptHits": 21
+          },
+          "current": {
+            "recall5": 0.5619984,
+            "full": 42,
+            "mrr": 0.534544,
+            "meanChars": 1350.7977528,
+            "unranked": 0,
+            "rankedOutside5": 47,
+            "full3": 37,
+            "markedSessions": 156,
+            "selectedMarked": 69,
+            "excerptHits": 21
+          },
+          "gained": 8,
+          "lost": 3
+        },
+        "category-1": {
+          "questions": 278,
+          "overK": 9,
+          "common": 274,
+          "lostExcerpt": 32,
+          "gainedExcerpt": 12,
+          "old": {
+            "recall5": 0.4636748,
+            "full": 47,
+            "mrr": 0.5959854,
+            "meanChars": 2492.4856115,
+            "unranked": 0,
+            "rankedOutside5": 231,
+            "full3": 32,
+            "markedSessions": 740,
+            "selectedMarked": 332,
+            "excerptHits": 145
+          },
+          "queryOnly": {
+            "recall5": 0.5120075,
+            "full": 63,
+            "mrr": 0.6335055,
+            "meanChars": 1361.4532374,
+            "unranked": 1,
+            "rankedOutside5": 214,
+            "full3": 43,
+            "markedSessions": 740,
+            "selectedMarked": 361,
+            "excerptHits": 125
+          },
+          "current": {
+            "recall5": 0.5120075,
+            "full": 63,
+            "mrr": 0.6335055,
+            "meanChars": 1362.3453237,
+            "unranked": 1,
+            "rankedOutside5": 214,
+            "full3": 43,
+            "markedSessions": 740,
+            "selectedMarked": 361,
+            "excerptHits": 125
+          },
+          "gained": 25,
+          "lost": 9
+        },
+        "category-4": {
+          "questions": 840,
+          "overK": 0,
+          "common": 763,
+          "lostExcerpt": 55,
+          "gainedExcerpt": 46,
+          "old": {
+            "recall5": 0.9196429,
+            "full": 772,
+            "mrr": 0.7963572,
+            "meanChars": 2666.5952381,
+            "unranked": 0,
+            "rankedOutside5": 68,
+            "full3": 728,
+            "markedSessions": 841,
+            "selectedMarked": 773,
+            "excerptHits": 471
+          },
+          "queryOnly": {
+            "recall5": 0.9511905,
+            "full": 799,
+            "mrr": 0.8519594,
+            "meanChars": 1772.1738095,
+            "unranked": 0,
+            "rankedOutside5": 41,
+            "full3": 773,
+            "markedSessions": 841,
+            "selectedMarked": 800,
+            "excerptHits": 478
+          },
+          "current": {
+            "recall5": 0.9511905,
+            "full": 799,
+            "mrr": 0.8519594,
+            "meanChars": 1773.3928571,
+            "unranked": 0,
+            "rankedOutside5": 41,
+            "full3": 773,
+            "markedSessions": 841,
+            "selectedMarked": 800,
+            "excerptHits": 478
+          },
+          "gained": 37,
+          "lost": 10
+        }
+      }
+    },
+    "project": {
+      "synthetic": true,
+      "modules": 40,
+      "checks": [
+        {
+          "label": "现行口径",
+          "outcome": "matched",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "历史兼容与跨模块依据",
+          "outcome": "matched",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "适用时间",
+          "outcome": "matched",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "超出适用期",
+          "outcome": "partial",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "用户否决",
+          "outcome": "partial",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "临时处理与根因",
+          "outcome": "matched",
+          "documents": 3,
+          "passed": false
+        },
+        {
+          "label": "预览通过与现场验收",
+          "outcome": "partial",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "旧决定已替代",
+          "outcome": "matched",
+          "documents": 3,
+          "passed": true
+        },
+        {
+          "label": "缺少依据",
+          "outcome": "no_match",
+          "documents": 0,
+          "passed": true
+        },
+        {
+          "label": "角色换代后读取待办",
+          "outcome": "partial",
+          "documents": 3,
+          "passed": true
+        }
+      ],
+      "diagnostic": {
+        "fullHasCaveat": true,
+        "sameDocument": true,
+        "includesAction": true,
+        "includesCaveat": false
+      }
+    }
+  }
+}

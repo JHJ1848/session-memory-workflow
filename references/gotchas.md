@@ -1,5 +1,7 @@
 # [references/gotchas.md] task-loop 研发避坑知识库与事故复盘沉淀 (Gotchas Knowledge Base)
 
+> 以下为历史排障记录。旧版主会话、轮询和 Hook 的描述只用于溯源，当前协作请看[派发与交接](dispatch-contract.md)。
+
 本文档记录 `task-loop` 在跨厂商智能体会话调度、状态机治理、生命周期拦截与实际项目落地过程中沉淀的真实事故复盘、技术陷阱与防御契约。
 
 > **知识库维护契约**: 本文档支持持续追加更新 (`appending...`)。每条 Gotcha 必须包含明确的编号、问题背景、根因剖析、复现模式与已落地的防御对策。

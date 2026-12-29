@@ -196,6 +196,39 @@ function resolveProjectRoot(value) {
   fail('无法推断项目根目录；请在项目边界执行或传入 --project-root <路径>。');
 }
 
+// The native recursive rm path in Windows Node 24.11.1 can abort on a
+// non-ASCII parent. Operate only inside a known immediate child, without
+// following links. For task evidence, verify the complete allowlist first.
+function removeOwnedDirectory(parent, directory, managedFiles) {
+  const root = path.resolve(directory);
+  if (samePath(root,parent) || !samePath(path.dirname(root),parent)) fail('只能清理已指定父目录的直接子目录。');
+  const stat = fs.lstatSync(root,{throwIfNoEntry:false});
+  if (!stat) return;
+  if (!stat.isDirectory() || stat.isSymbolicLink() ||
+      !samePath(path.dirname(fs.realpathSync(root)),fs.realpathSync(parent))) fail('拒绝清理目录链接或越界路径。');
+  const pending = managedFiles && new Set(managedFiles);
+  const files = [], directories = [];
+  function collect(folder) {
+    for (const entry of fs.readdirSync(folder,{withFileTypes:true})) {
+      const target = path.join(folder,entry.name);
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        if (pending && !managedFiles.some(f => f.startsWith(toProjectPath(root,target)+'/')))
+          fail('存在未登记子目录，保留原件。');
+        collect(target);
+      } else {
+        if (pending && (!entry.isFile() || !pending.delete(toProjectPath(root,target))))
+          fail('清理前证据目录发生变化，保留原件。');
+        files.push(target);
+      }
+    }
+    directories.push(folder);
+  }
+  collect(root);
+  if (pending?.size) fail('受管文件不完整，保留原件。');
+  for (const file of files) fs.unlinkSync(file);
+  for (const folder of directories) fs.rmdirSync(folder);
+}
+
 function runtimePaths(projectRoot) {
   const runtime = path.join(projectRoot, '.agents', 'project-memory');
   const temp = path.join(runtime, 'temp');
@@ -228,5 +261,6 @@ module.exports = {
   ensureSafeDocsDirectory,
   assertSafeDocsTarget,
   resolveProjectRoot,
+  removeOwnedDirectory,
   runtimePaths,
 };

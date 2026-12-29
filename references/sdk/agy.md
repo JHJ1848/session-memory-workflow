@@ -8,7 +8,7 @@ Google Antigravity (AGY) 是 `task-loop` 的主力执行环境，提供了**宿�
 
 ## 一、宿主内部原生 Sidebus 与定时工具原语 (In-Session Native Tools)
 
-在 Antigravity 宿主会话环境中，主会话与子代理、定时任务及后台工作流之间通过原生工具原语进行协同与生命周期管理：
+在 Antigravity 宿主会话环境中，方向执行人与独立总监、子代理之间通过原生工具原语进行协同与生命周期管理：
 
 ```json
 [

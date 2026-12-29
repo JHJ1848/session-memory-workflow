@@ -14,9 +14,9 @@ description: "[session-memory-workflow] Google Antigravity native subagent orche
 ## 一、角色定位与多模式协同边界 (Architecture & Collaboration Boundaries)
 
 按任务规模与持续性，原生子代理、`/run-workflow`、`/swarm` 与长期专题会话协同共存：
-* **Main 会话 / 调度中枢**: 负责需求梳理、编排分流与门禁验收；可根据任务特征选择直接处理、调用 `/run-workflow`（并行扇出/流水线）、调用 `/swarm` 或 `invoke_subagent`（多角色协作/沙箱隔离），或派单给长期专题会话；
-* **长期专题物理会话（Topic Session，命名 `[01]-[xxx]`）**: 长期常驻 IDE 侧边栏，与 `docs/memory/*.md` 对应，适合需要跨轮次沉淀上下文与提高大模型 KV Cache 命中率的领域演进；
-* **临时子代理（Subagent / Worker）**: 聚焦受限白名单与单一明确子任务的轻量隔离沙箱，按需由主会话或专题会话拉起，用完即毁。
+* 接单者负责协调和验收。用户可以直接找任一方向的执行人或总监。
+* 所有方向都了解工作区 `docs/PRODUCT.md` 和相关业务模块，执行人仅修改方向与任务范围的交集，总监按风险只读复核。
+* 临时子代理经授权按需承担可独立验收的工作，完成即回收，不强制转派。
 
 ### 核心专题职责:
 1. **子代理原生工具集封装**:
@@ -25,7 +25,7 @@ description: "[session-memory-workflow] Google Antigravity native subagent orche
    - `manage_subagents`: 查询活动子代理状态清单（`list`）或定向/全量销毁（`kill` / `kill_all`）。
 2. **瞬态临时代理 vs 持久顶层专题会话**:
    - **瞬态临时代理 (`invoke_subagent` / `/swarm` / `/run-workflow`)**: 适合只读探测、多文件并行扇出、沙箱实验与临时多角色协作，单次任务完成即销毁。
-   - **持久独立根会话 (`agentapi new-conversation`)**: 真实顶层会话（命名示例 `[01]-[xxx]`），常驻 IDE 侧边栏，登记于 `.agents/session-memory-workflow/sessions.json`（兼容旧 `.agents/task-loop/sessions.json`），用于长期领域专题维护与跨轮次 KV Cache 复用。
+   - 独立方向会话绑定在项目本地的宿主分区，按方向职责续接，与业务模块记忆分别维护。
 3. **资源回收与防泄漏**:
    - 任务完成后及时通过 `manage_subagents(kill)` 回收不再使用的子代理。
 

@@ -1,0 +1,124 @@
+{
+  "synthetic": true,
+  "modules": 40,
+  "limit": 5,
+  "replies": [
+    {
+      "query": "字段注册现状",
+      "outcome": "matched",
+      "docs": [
+        {
+          "rank": 1,
+          "path": "docs/memory/m0.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        },
+        {
+          "rank": 2,
+          "path": "docs/memory/m1.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        },
+        {
+          "rank": 3,
+          "path": "docs/memory/m2.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        },
+        {
+          "rank": 4,
+          "path": "docs/memory/m3.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        },
+        {
+          "rank": 5,
+          "path": "docs/change/m4/兼容_2025-03-01_校验.md",
+          "status": "historical",
+          "extract": [
+            "处理与决策：兼容旧格式",
+            "决策依据：离线终端缺少列标识"
+          ]
+        }
+      ]
+    },
+    {
+      "query": "旧版字段注册为什么这样设计？",
+      "outcome": "matched",
+      "docs": [
+        {
+          "rank": 1,
+          "path": "docs/change/m4/兼容_2025-03-01_校验.md",
+          "status": "historical",
+          "extract": [
+            "决策依据：离线终端缺少列标识",
+            "处理与决策：兼容旧格式"
+          ]
+        },
+        {
+          "rank": 2,
+          "path": "docs/memory/m0.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        },
+        {
+          "rank": 3,
+          "path": "docs/memory/m5.md",
+          "status": "reference_only",
+          "extract": [
+            "旧终端不支持新字典。"
+          ]
+        },
+        {
+          "rank": 4,
+          "path": "docs/memory/m1.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        },
+        {
+          "rank": 5,
+          "path": "docs/memory/m2.md",
+          "status": "active",
+          "extract": [
+            "字段注册要求统一映射。"
+          ]
+        }
+      ]
+    }
+  ],
+  "snapshot": "2026-12-29 / 第一次采集，查询节选。后续复测得到相同排名。",
+  "comparison": {
+    "query": "上传重试",
+    "topDocument": "docs/change/m7/兼容_2025-03-01_校验.md",
+    "first": {
+      "outcome": "matched",
+      "extract": [
+        "处理与决策：临时禁用自动重试"
+      ]
+    },
+    "retest": {
+      "outcome": "partial",
+      "extract": [
+        "处理与决策：临时禁用自动重试",
+        "根因仍未查明"
+      ]
+    },
+    "full": [
+      "根因仍未查明",
+      "处理与决策：临时禁用自动重试",
+      "查明重复提交来源后再恢复。"
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * [task-loop] Interactive Project Initialization & Existing Session Survey
+ * [task-loop] Legacy Main/topic maintenance. For directions use directions.js.
  * 
  * 1. 扫描当前工作区已有的历史会话 (AGY / Codex / Claude)
  * 2. 启发式分析历史会话标题与内容，生成专题映射建议清单
@@ -443,6 +443,18 @@ function resolveModuleAssignments(suggestions, memoryDocs, existingModules = {},
   return assignments;
 }
 
+// Compatibility only. The direction registry never enters this code path.
+function legacyMain(wsRoot, vendor) {
+  const file = path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json');
+  if (!fs.existsSync(file)) return null;
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  const part = raw.vendors?.[vendor] || (raw.current_vendor === vendor ? raw : null);
+  const id = part?.main_thread_id;
+  const moduleId = part?.modules?.main?.session_id;
+  if (id && moduleId && id !== moduleId) throw new Error('Conflicting legacy Main bindings');
+  return id || moduleId || null;
+}
+
 function surveyExistingSessions(wsRoot, options = {}) {
   const env = options.env || process.env;
   const explicitVendor = stateStore.normalizeVendor(options.vendor);
@@ -458,6 +470,7 @@ function surveyExistingSessions(wsRoot, options = {}) {
   const registry = loadProviderRegistry();
   const all = [];
   for (const p of registry) {
+    if (currentVendor && p.vendor !== currentVendor) continue;
     try {
       const found = p.scan(wsRoot) || [];
       all.push(...found);
@@ -481,77 +494,21 @@ function surveyExistingSessions(wsRoot, options = {}) {
     uniqueMap.set(callerIdentity, {
       session_id: callerSessionId,
       vendor: currentVendor,
-      title: '[00]-[主会话]',
-      is_main: true,
+      title: 'Current session',
       created_at: new Date().toISOString(),
       last_active_at: new Date().toISOString()
     });
   }
 
-  // 主会话选定优先级:
-  // 1) --main-session <id> (用户显式指定)
-  // 2) --current-session 或环境变量读取到的当前活跃会话 ID (发起初始化的宿主会话最高优先级)
-  // 3) 既有有效 sessions.json 中持久化的 main_thread_id (若属于当前宿主环境且存在)
-  // 4) 历史扫描中明确属于当前宿主环境且带 [主会话] 标签或 is_main 的会话
-  // 5) suggestions 列表中的第一项
-  let chosenMainId = null;
-  let chosenMainIdentity = null;
+  // Legacy only. A caller, title or scan order is not evidence of a Main binding.
   const targetVendor = currentVendor || explicitVendor || 'antigravity';
-  if (explicitMainSessionId) {
-    chosenMainId = explicitMainSessionId;
-    chosenMainIdentity = stateStore.sessionIdentity(targetVendor, explicitMainSessionId);
-    if (chosenMainIdentity && !uniqueMap.has(chosenMainIdentity)) {
-      uniqueMap.set(chosenMainIdentity, {
-        session_id: explicitMainSessionId,
-        vendor: targetVendor,
-        title: '[00]-[主会话]',
-        is_main: true,
-        created_at: new Date().toISOString(),
-        last_active_at: new Date().toISOString()
-      });
-    }
-  } else if (callerIdentity && uniqueMap.has(callerIdentity)) {
-    chosenMainId = callerSessionId;
-    chosenMainIdentity = callerIdentity;
-  } else if (callerSessionId) {
-    // callerSessionId 必定作为主会话
-    chosenMainId = callerSessionId;
-    chosenMainIdentity = callerIdentity;
-    if (chosenMainIdentity) uniqueMap.set(chosenMainIdentity, {
-      session_id: callerSessionId,
-      vendor: targetVendor,
-      title: '[00]-[主会话]',
-      is_main: true,
-      created_at: new Date().toISOString(),
-      last_active_at: new Date().toISOString()
+  const registered = legacyMain(wsRoot, targetVendor);
+  const chosenMainId = registered || explicitMainSessionId;
+  const chosenMainIdentity = stateStore.sessionIdentity(targetVendor, chosenMainId);
+  if (chosenMainIdentity && !uniqueMap.has(chosenMainIdentity)) {
+    uniqueMap.set(chosenMainIdentity, {
+      session_id: chosenMainId, vendor: targetVendor, title: '[00]-[主会话]', is_main: true
     });
-  } else {
-    let persistedMainId = null;
-    try {
-      const part = stateStore.getPartition(path.join(stateStore.resolveStateDir(wsRoot), 'sessions.json'), targetVendor);
-      persistedMainId = part && part.main_thread_id;
-    } catch {}
-    const persistedIdentity = stateStore.sessionIdentity(targetVendor, persistedMainId);
-    if (persistedIdentity && uniqueMap.has(persistedIdentity)) {
-      chosenMainId = persistedMainId;
-      chosenMainIdentity = persistedIdentity;
-    }
-    for (const s of uniqueMap.values()) {
-      if (chosenMainIdentity || s.vendor !== targetVendor) continue;
-      const rawTitle = (s.title || '').toLowerCase();
-      if (s.is_main || rawTitle.includes('[主会话]') || rawTitle.includes('治理中枢')) {
-        chosenMainId = s.session_id;
-        chosenMainIdentity = stateStore.sessionIdentity(s.vendor, s.session_id);
-        break;
-      }
-    }
-    if (!chosenMainIdentity) {
-      const firstTarget = [...uniqueMap.values()].find(s => s.vendor === targetVendor);
-      if (firstTarget) {
-        chosenMainId = firstTarget.session_id;
-        chosenMainIdentity = stateStore.sessionIdentity(firstTarget.vendor, firstTarget.session_id);
-      }
-    }
   }
 
   const list = Array.from(uniqueMap.values());
@@ -736,10 +693,18 @@ function initTaskLoop(options = {}) {
   const dryRun = options.dryRun || false;
   const createMissing = Object.prototype.hasOwnProperty.call(options, 'createMissing')
     ? Boolean(options.createMissing)
-    : true;
+    : Boolean(options.forceMain && options.spawnConversation);
   const targetVendor = stateStore.normalizeVendor(options.vendor) || detectCurrentVendor(options.env, options.currentSession || options.currentSessionId) || 'antigravity';
   options.vendor = targetVendor;
 
+  if (!dryRun) {
+    const prior = legacyMain(wsRoot, targetVendor);
+    const requested = options.mainSession || options.mainSessionId;
+    const caller = options.currentSession || options.currentSessionId;
+    if (prior ? (requested || caller) !== prior : !requested) {
+      throw new Error('Legacy init requires explicit matching Main. Use directions.js for new projects.');
+    }
+  }
   const directory = require('./state_directory').prepare(wsRoot, !dryRun);
   const taskLoopDir = stateStore.resolveStateDir(wsRoot);
   const sessionsPath = path.join(taskLoopDir, 'sessions.json');
@@ -765,7 +730,8 @@ function initTaskLoop(options = {}) {
     discovered_sessions_count: suggestions.length,
     existing_memory_docs_count: memoryDocs.length,
     chosen_main_session_id: chosenMainId,
-    ...(targetVendor === 'codex' ? { main_title: assignments.get('main')?.suggested_topic_name || null } : {}),
+    ...(targetVendor === 'codex' ? { main_title: assignments.get('main')?.suggested_topic_name ||
+      (options.projectName || options.project_name ? '[Main] ' + (options.projectName || options.project_name) : null) } : {}),
     caller_session_id: callerSessionId,
     current_vendor: targetVendor,
     memory_alignment: memoryAlignment,
@@ -800,7 +766,7 @@ function initTaskLoop(options = {}) {
   const isCallerMain = Boolean(options.forceMain || (callerSessionId && persistedMain && callerSessionId === persistedMain) || !persistedMain);
   const effectiveCreateMissing = createMissing && isCallerMain;
 
-  // 1. /init 默认主动补齐；未获得正式 ID 的结果只记录 PENDING，不进入绑定。
+  // 仅显式请求时补齐旧专题。
   if (effectiveCreateMissing) {
     for (const align of memoryAlignment) {
       const stored = existingModules[align.module_key];
@@ -817,7 +783,7 @@ function initTaskLoop(options = {}) {
               { wsRoot, usedSequences, sequence: options.sequence, projectName: options.projectName || options.project_name }
             )
           : align.matched_topic_name;
-        const prompt = `[${align.module_key}专题初始化] 你是 task-loop 项目的【${align.module_key}专题负责人】。当前会话刚建立，处于【只读就绪态】。未接收到主会话派发的具体任务前，严禁擅自修改业务代码。请向主会话请示并等待派单。`;
+        const prompt = `[${align.module_key} 历史专题续接] 先只读核对工作区产品现状和相关模块。接收用户直接请求，改动限任务授权范围。`;
         const existingModel = targetVendor === 'codex'
           ? codexModelPolicy.configuredModel(existingModules && existingModules[align.module_key])
           : null;
@@ -1121,12 +1087,12 @@ function initTaskLoop(options = {}) {
 
   // 8. 会话工具优先指引 (核心思想: 基于会话 SDK 的长期会话编排)
   result.session_tools = {
-    philosophy: 'task-loop 以会话为一等公民: 主会话的角色是需求加工与派单, 实施必须派发至专题会话/子代理',
+    philosophy: '仅供历史专题兼容。方向登记使用 directions.js。',
     dispatch_order: [
       `1. 查 .agents/session-memory-workflow/sessions.${targetVendor}.json (或 sessions.json vendors.${targetVendor}) 寻找匹配专题, 优先复用`,
       '2. 可续接专题 (resumable: true): 经当前宿主 SessionProvider send/resume 原语定向派单',
       '3. 不可续接专题 (resumable: false): 仅只读内省参考; 需要实施时经 new-session 重建本宿主原生专题',
-      '4. 无匹配专题: /init 经 new-session / spawn Provider 主动拉起; Codex 无原生工具时保留 PENDING_CREATION 请求, 取得 formal threadId 后再 bind'
+      '4. 只有显式 --create-missing 才补齐历史专题'
     ],
     vendor_mapping_doc: 'references/sdk/README.md'
   };
@@ -1143,7 +1109,7 @@ function os_mkdir_p(dir) {
 function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run') || args.includes('-d');
-  const createMissing = !dryRun;
+  const createMissing = !dryRun && args.includes('--create-missing');
   const wsIndex = args.indexOf('--workspace');
   const wsRoot = (wsIndex !== -1 && args[wsIndex + 1]) ? args[wsIndex + 1] : process.cwd();
   const projectNameIndex = args.indexOf('--project-name');
@@ -1194,7 +1160,7 @@ function main() {
   console.log('受控记忆文档 1:1 专题会话匹配状态 (Memory Docs 1:1 Alignment):');
   
   res.memory_alignment.forEach((m, idx) => {
-    const statusTag = (m.status === 'ALIGNED' || m.status === stateStore.SESSION_STATUS.BOUND) ? '[✔ 已匹配]' : (m.status === 'CREATED_AND_ALIGNED' ? '[✔ 已自动创建顶层会话并绑定]' : '[⚠ 本次主动补齐中/等待 formal ID]');
+    const statusTag = (m.status === 'ALIGNED' || m.status === stateStore.SESSION_STATUS.BOUND) ? '[✔ 已匹配]' : (m.status === 'CREATED_AND_ALIGNED' ? '[✔ 已创建并绑定]' : '[未绑定]');
     const resumeTag = m.matched_session_id ? (m.resumable ? ' [可续接]' : ' [只读遗留]') : '';
     console.log(`\n[M${idx + 1}] 记忆文档: ${m.memory_doc}`);
     console.log(`     模块 Key: ${m.module_key}`);
@@ -1258,7 +1224,7 @@ function main() {
   console.log('\n================================================================================');
   if (dryRun) {
     console.log('【预览模式 (Dry-Run)】未实际写入文件。');
-    console.log('预览不执行创建；正式运行 node scripts/init_task_loop.js 将主动补齐，Codex 缺少原生工具时返回 PENDING_CREATION 请求。');
+    console.log('仅供旧版维护。写入需指定已核验的 --main-session，补齐旧专题另加 --create-missing。方向登记使用 directions.js。');
   } else {
     console.log('【初始化完成】已将配置保存至:');
     console.log(`  - sessions.json: ${res.storage_files.sessions_json}`);

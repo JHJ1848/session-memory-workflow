@@ -407,12 +407,11 @@ def parse_memory_doc(doc_path, ws_root, *, dry_run=False, topic_title=None, exis
         allowlist = allow_match.group(1).strip()
 
     initial_prompt_lines = [
-        f"[{base_name}专题初始化] 你是 task-loop 项目的【{base_name}专题负责人】。",
-        f"你负责维护本专题专属代码域与受控记忆文档 `{rel_path}`。"
+        f"[{base_name} 历史专题] 先只读了解 docs/PRODUCT.md 与 {rel_path}，核对跨模块影响。"
     ]
     if allowlist:
-        initial_prompt_lines.append(f"【物理白名单范围】: {allowlist}")
-    initial_prompt_lines.append("【工作流规范】: 遵循专题会话标准工作流（边界锁定 -> 白名单精准实施 -> 本地自测 -> 记忆回写 -> 结构化交付）。")
+        initial_prompt_lines.append(f"历史记录的范围仅供核对：{allowlist}")
+    initial_prompt_lines.append("按当前任务授权执行，改动限职责和任务交集，归档另需确认。")
 
     return {
         "module_key": base_name,

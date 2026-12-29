@@ -169,6 +169,26 @@ function listFiles(root, prefix = '') {
   });
 }
 
+// Some Windows Node builds silently leave a recursive rmSync target in place
+// when its path contains non-ASCII characters. Only discard the staged copy.
+function discardCandidate(run) {
+  const base = fs.realpathSync(run);
+  function discard(dir) {
+    if (fs.lstatSync(dir).isSymbolicLink() || !fs.realpathSync(dir).startsWith(base + path.sep)) {
+      throw Error('拒绝清理非本次安装的目录。');
+    }
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) discard(file);
+      else if (entry.isFile()) fs.unlinkSync(file);
+      else throw Error('临时副本中存在非常规文件。');
+    }
+    fs.rmdirSync(dir);
+  }
+  discard(path.join(run, 'candidate'));
+  fs.rmdirSync(run);
+}
+
 function transfer(from, to, name) {
   const target = path.join(to, name);
   if (fs.existsSync(target)) throw Error('目标已存在: ' + target);
@@ -184,7 +204,8 @@ function installAgyPlugin(options = {}) {
   const vault = options.destRoot ? path.join(path.dirname(dest), '.smw-backups')
     : path.join(os.homedir(), 'plugin-retirement-backups', 'smw-agy');
   const journal = path.join(vault, 'pending.json');
-  const legacy = options.destRoot ? [] : detectLegacyDeadlocks();
+  // Updating an existing plugin must not retire standalone skills.
+  const legacy = options.destRoot || options.updateOnly ? [] : detectLegacyDeadlocks();
   const result = {dest, version: manifest.version, legacy, pending: fs.existsSync(journal)};
   const validation = validateInstalledPlugin(root, NAME, true);
   if (!validation.valid) throw Error(validation.issues.join(', '));
@@ -228,6 +249,7 @@ function installAgyPlugin(options = {}) {
   }
   if (options.rollback) return restore(options.rollback);
   const hadPrevious = fs.existsSync(dest);
+  if (options.updateOnly && !hadPrevious) throw Error('AGY 插件已移除，跳过更新');
   const current = hadPrevious ? digest(dest) : null;
   if (hadPrevious) {
     const mark = path.join(dest, MARK);
@@ -241,8 +263,7 @@ function installAgyPlugin(options = {}) {
   const hash = snapshot(root, stage);
   const loose = legacy.filter(item => item.managed).map(item => item.path);
   if (current === hash && !loose.length) {
-    fs.rmSync(stage, {recursive:true});
-    fs.rmdirSync(dir);
+    discardCandidate(dir);
     return {...result, unchanged:true};
   }
   const entries = listFiles(stage);

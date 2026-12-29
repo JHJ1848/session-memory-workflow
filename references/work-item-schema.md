@@ -109,8 +109,8 @@ Schema v4 起 sessions.json 与 topics.json 顶层即为**厂商分区**（zcode
   {
     "complexity": 3,
     "alias": "complex",
-    "subagent_policy": "mandatory",
-    "execution_rule": "强制 Subagent 编排：跨模块或重构任务，专题会话作为调度中枢，必须调用 invoke_subagent 拆分 Research/Worker/Reviewer 子代理并行处理。"
+    "subagent_policy": "optional",
+    "execution_rule": "按风险选择独立复核或授权的临时协作，不设最低并发数。"
   }
 ]
 ```

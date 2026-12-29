@@ -42,6 +42,13 @@ try {
   }
   fs.rmSync(dest, {recursive:true});
   assert.equal(install().hash, first.hash);
+  const relocated = path.join(destRoot, '中文 插件');
+  const firstCopy = installAgyPlugin({destRoot: relocated});
+  const history = path.join(relocated, '.smw-backups');
+  const beforeRepeat = fs.readdirSync(history);
+  assert.equal(installAgyPlugin({destRoot: relocated}).unchanged, true);
+  assert.deepEqual(fs.readdirSync(history), beforeRepeat);
+  assert.equal(digest(firstCopy.dest), firstCopy.hash);
   console.log('Managed snapshot, drift, rollback, recovery and fresh installation passed');
 } finally {
   fs.rmSync(destRoot, {recursive:true, force:true});

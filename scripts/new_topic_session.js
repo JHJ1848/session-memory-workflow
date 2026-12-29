@@ -386,10 +386,9 @@ function parseMemoryDoc(docPath, wsRoot, options = {}) {
 
   // 3. 构建首条初始化 Prompt
   const initialPrompt = [
-    `[${baseName}专题初始化] 你是 task-loop 项目的【${baseName}专题负责人】。`,
-    `你负责维护本专题专属代码域与受控记忆文档 \`${relPath}\`。`,
-    allowlist ? `【物理白名单范围】: ${allowlist}` : '',
-    `【工作流规范】: 遵循专题会话标准工作流（边界锁定 -> 白名单精准实施 -> 本地自测 -> 记忆回写 -> 结构化交付）。`
+    `[${baseName} 历史专题] 先只读了解 docs/PRODUCT.md 与 ${relPath}，核对跨模块影响。`,
+    allowlist ? `历史记录的范围仅供核对：${allowlist}` : '',
+    '按当前任务授权执行，改动限职责和任务交集，归档另需确认。'
   ].filter(Boolean).join('\n');
 
   return {

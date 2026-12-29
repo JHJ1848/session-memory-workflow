@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { queueState } = require('./queue_state');
 
 function preflight({
   todoPath = null,
@@ -56,13 +57,15 @@ function preflight({
   }
 
   const items = todo.items || [];
-  const activeItems = items.filter(i => i.state !== 'done' && i.state !== 'cancelled');
+  if (!Array.isArray(items) || items.some(i => !i || queueState(i) === 'conflict'))
+    return {action:'INVALID', reason:'queue_state_conflict'};
+  const activeItems = items.filter(i => !['done','cancelled','failed'].includes(queueState(i)));
   if (activeItems.length === 0) {
     return { action: 'NOOP', reason: 'queue_empty' };
   }
 
   const firstItem = activeItems[0];
-  const state = firstItem.state;
+  const state = queueState(firstItem);
   const confirmation = firstItem.confirmation;
 
   if (state === 'ready' && confirmation === 'approved') {

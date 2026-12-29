@@ -1,22 +1,14 @@
 ---
 name: session-memory-workflow
-description: "[session-memory-workflow] 打开或刷新项目状态、任务排查和记忆框架，编排任务与会话。"
+description: "[session-memory-workflow] 按专业方向协作、查看项目状态、跟踪任务或比较月度交付效率。"
 ---
 
-# 工作流与协同编排（SMW / session-memory-workflow）
+# 项目协作
 
-仅在当前 Skill 已启用时按需执行，不注册 Hook，不自动运行。脚本按插件根定位，项目根显式传入。接入先运行 `node <PLUGIN_ROOT>/scripts/state_directory.js <项目根>` 检查目录；只读不写，发现旧目录、双目录或缺失时提示一次，获授权后再加 `--apply`。
+仅在明确启用时使用。接手时用 `node <PLUGIN_ROOT>/scripts/directions.js list --workspace <项目根> --vendor <宿主> --overview` 看 `docs/PRODUCT.md`和各方向，变动时再读。缺失时从 `docs/MEMORY.md` 和证据核对。可在授权内跨模块查阅、指出风险，写入限方向与本次任务的交集。只读不写。无 Hook、轮询或自动归档。
 
-闭环主线：查现状与证据 -> 按授权执行 -> 仅在有实质变化时收尾提醒一次 -> 仅确认后归档。只读与讨论不写入；权限由宿主控制。遇历史约束或证据冲突，先核实来源与时效，再说明影响和建议，只问会改变决定的未知项。见[追问示例](../memory-get/references/decision-checks.md)。
+用户可直接找执行人或总监。接单者负责交付，简单工作就地完成。按需使用[方向登记](../session-init/SKILL.md)、[绑定](../new-session/SKILL.md)、[换代](../rebuild-session/SKILL.md)。按[协作手册](references/dispatch-runtime.md)核对范围与证据，跨方向只传必要差异。总监独立只读，在高风险节点复核。
 
-需长期续接时先查当前宿主绑定并复用已有专题，按需用 [session-init](../session-init/SKILL.md)、[new-session](../new-session/SKILL.md)、[rebuild-session](../rebuild-session/SKILL.md)，不跨宿主复用身份。打开或刷新[项目状态](references/project-panel.md)用 Codex 右侧文件标签页。
+项目状态和月报见[侧栏视图](references/project-panel.md)。用户问进度或[提效](references/activity.md)时直接运行 `node <PLUGIN_ROOT>/scripts/activity.js report --workspace <项目根>`，自然月加 `--month YYYY-MM`。归档不等于验收。按真实方式分组，无依据的指标留空。未获写授权的任务不落盘。检索基准见[本地评测](../../references/longmemeval.md)。
 
-## 独立任务与派单
-
-- 开单或派单写明标题、用户原意、目标、`EXPLORE`/`WORK`、相对路径 Allowlist 与验收条件。
-- 当前会话开单就地执行或交草稿；派给已有专题按[派遣手册](references/dispatch-runtime.md)选轻量发信或可选文件状态机并核验交付。
-
-## 记忆与会话边界
-
-- 按需调用 [memory-get](../memory-get/SKILL.md)（查现状与 `outcome`）、[memory-init](../memory-init/SKILL.md)（建档/迁移）与 [memory-put](../memory-put/SKILL.md)（确认后归档）。
-- 会话控制见 [session-control](../session-control/SKILL.md) 与 [SDK 索引](../../references/sdk/README.md)；范围见[派单契约](../../references/dispatch-contract.md)。
+查现状用 [memory-get](../memory-get/SKILL.md)，建档用 [memory-init](../memory-init/SKILL.md)。收尾仅在有实质差异时提醒一次，经确认由一人用 [memory-put](../memory-put/SKILL.md) 归档。旧状态用 `node <PLUGIN_ROOT>/scripts/state_directory.js <项目根>` 只读检查，提醒一次，授权后再迁移。

@@ -25,9 +25,19 @@ const SOURCE_DIRS = [
   'skills/session-control',
 ];
 const SOURCE_FILES = [
-  'assets/jiaohuan.jpg',
+  'assets/smw-logo.jpg',
   'scripts/state_directory.js',
+  'scripts/activity.js',
+  'scripts/queue_state.js',
+  'scripts/directions.js',
+  'scripts/longmemeval.js',
+  'references/longmemeval.md',
   'scripts/project_panel.js',
+  'scripts/update_plugin.js',
+  'scripts/update_plugin.py',
+  'scripts/SMW-Update.cmd',
+  'scripts/install_agy_plugin.js',
+  'scripts/legacy_skill_hashes.json',
   'references/gotchas.md',
   'references/dispatch-contract.md',
   'references/sdk/README.md',
@@ -65,6 +75,7 @@ const SOURCE_FILES = [
   'scripts/providers/codex_session_provider.py',
   'scripts/providers/get_agy_project_sessions.js',
   'scripts/providers/get_agy_project_sessions.py',
+  'scripts/providers/agy_conversation_service.js',
   'scripts/providers/get_codex_project_sessions.js',
   'scripts/providers/get_codex_project_sessions.py',
   'scripts/providers/get_claude_project_sessions.js',
@@ -479,7 +490,7 @@ function removeOwnedStaging(staging, fixedParent) {
   if (!owned.startsWith(`${parent}${path.sep}`)) {
     throw new Error('拒绝清理固定临时目录之外的路径。');
   }
-  fs.rmSync(staging, { recursive: true, force: true });
+  require('../skills/project-memory/scripts/runtime/filesystem').removeOwnedDirectory(fixedParent,staging);
 }
 
 function exportCandidate(sourceRoot, outputRoot) {

@@ -39,8 +39,11 @@ function testTopicLifecycle() {
 
     // 1. Reconcile
     const rec = reconcileTopics(tempDir, manifestPath, registryPath);
-    assert.strictEqual(rec.action, 'RECONCILED');
-    assert.strictEqual(rec.provisioned.length, 1);
+    assert.strictEqual(rec.action, 'RECONCILE');
+    assert.deepEqual(rec.missing, ['auth']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(registryPath)), registryData);
+    registryData.modules.auth = {thread_id:'confirmed-by-host'};
+    fs.writeFileSync(registryPath, JSON.stringify(registryData));
 
     // 2. Reconcile again -> NOOP
     const rec2 = reconcileTopics(tempDir, manifestPath, registryPath);

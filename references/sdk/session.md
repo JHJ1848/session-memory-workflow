@@ -46,7 +46,7 @@
 }
 ```
 
-Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪造。`/init` 或 `/new-session` 发现缺失/不可续接专题时，主会话先调用 `list_projects`，按 `isGitRepository` 选择 `worktree` 或 `local`，再调用 `create_thread`；取得正式 ID 后运行 `new_topic_session --bind-current <threadId> --id-kind threadId`，写回 `sessions.json`、`topics.json` 与厂商镜像。`send_message_to_thread` 提交成功不等于模型回复，需另行 `wait_threads/read_thread`。
+Codex 角色创建依赖宿主授权和正式 threadId。按[方向登记](../../skills/session-init/references/directions.md)核验。收到消息只证明请求已提交，交付需另核对。
 
 ---
 
@@ -100,7 +100,7 @@ Codex `create_thread` 属于 Desktop 宿主工具，不由本仓库脚本层伪�
 
 ---
 
-## 三、Schema v4/v5 厂商顶层分区状态机持久化架构 (Persistence Architecture)
+## 三、历史兼容 Schema v4/v5 厂商顶层分区状态机持久化架构 (Persistence Architecture)
 
 ### 1. 顶层厂商独立分区原理
 为了杜绝多 Agent 协同工作时的状态相互踩踏与并发锁死，`.agents/session-memory-workflow/sessions.json` 与 `topics.json` 采用 **Schema v4/v5 顶层厂商独立分区架构**：
@@ -263,15 +263,11 @@ QuestionProvider 是现有契约支柱，负责需要用户选择或确认的交
 
 ---
 
-## 六、看门狗巡检与开发陷阱 (Gotchas)
+## 六、按节点协作
 
-1. **[Gotcha 1] 杜绝 Polling 轮询的 Token 消耗**：
-   在 AGY 中派遣任务后，严禁编写死循环轮询 `manage_subagents(status)`；必须结束当前 Turn 利用 Reactive Wakeup 机制挂起，等待系统自动唤醒，或使用 `schedule` 挂载定时器（搭配 `TimerCondition` 在匹配回执到达时提前取消）。
-2. **[Gotcha 2] 双阶梯看门狗真活跃核验 (30s Probe -> 120s Audit)**：
-   主会话派单后，执行 30s 响应探针（`inspect_agy_sessions.js --probe-dispatch`），严格核验是否存在实际 `MODEL` 工作步；若未激活，严禁挂载 120s 巡检进入盲等，必须输出告警卡并补发唤醒；仅当确凿激活后方可挂载 120s 巡检。
-3. **[Gotcha 3] 跨会话发信 UI 折叠卡**：
-   `send_message` 在前端以 `Message from Root Agent v` 折叠卡呈现，不会伪造用户气泡；目标专题完成任务后必须通过 `send_message` 反向交付，触发主中枢验收。
-4. **[Gotcha 4] 跨项目环境变量净化 (GOTCHA-002 Environment Sanitization)**：
+按任务的风险和证据选择节点，优先使用宿主事件或定向回执。不安排定时巡检，不镜像执行过程。遇到阻塞或需要独立复核时，按授权只传给对应方向总监必要资料。回执不明先核实，避免重发。
+
+1. **[Gotcha 4] 跨项目环境变量净化 (GOTCHA-002 Environment Sanitization)**：
    在调用 `agentapi` CLI 拉起独立顶层会话或跨项目发信（如 `manage_agy_conversation cross-send`）时，必须清除子进程的 `ANTIGRAVITY_CONVERSATION_ID`、`ANTIGRAVITY_TRAJECTORY_ID`、`ANTIGRAVITY_SOURCE_METADATA` 与 `ANTIGRAVITY_PROJECT_ID` 四个环境变量，防止会话串线或绑定回父项目。
-5. **[Gotcha 5] 区分会话分叉与新建会话**：
+2. **[Gotcha 5] 区分会话分叉与新建会话**：
    需要从既有会话的完整转录历史继续探索时，使用原生 `ForkConversation`（`branch-session`），不要使用 `CreateConversation` 或摘要重放替代；反之跨项目创建全新独立会话时应显式传递目标 `projectId`（因为 `CreateConversation` 不会自动推断调用方项目）。

@@ -374,7 +374,7 @@ function runEvalSuite(opts) {
 
   if (opts.cleanup) {
     for (const entry of provisioned.entries) {
-      fs.rmSync(entry.workspace_dir, { recursive: true, force: true });
+      require('../../skills/project-memory/scripts/runtime/filesystem').removeOwnedDirectory(provisioned.isolateRoot,entry.workspace_dir);
     }
   }
 

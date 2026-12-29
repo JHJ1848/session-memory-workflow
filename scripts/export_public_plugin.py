@@ -8,7 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ".codex-plugin/plugin.json"
 MEMORY = ROOT / "skills/project-memory"
-ICON = "assets/jiaohuan.jpg"
+ICON = "assets/smw-logo.jpg"
 
 
 def public_manifest():
@@ -55,6 +55,8 @@ def build():
         include(ICON, ICON)
         include("LICENSE", "LICENSE")
         include("templates/public-project-memory.md", skill + "SKILL.md")
+        activity = (ROOT / "skills/session-memory-workflow/references/activity.md").read_text(encoding="utf-8")
+        archive.writestr(skill + "references/activity.md", activity.replace("<PLUGIN_ROOT>/", ""))
         for name in ("memory-init", "memory-get", "memory-put"):
             archive.writestr(skill + "references/" + name + ".md", guide(name))
         for name, doc in (("memory-get", "decision-checks"), ("memory-get", "framework-and-retrieval"),
@@ -64,15 +66,16 @@ def build():
         # Keep the CLI and panel self-contained when the host extracts only the skill.
         include(MEMORY / "scripts/project-memory.js", skill + "scripts/project-memory.js")
         include("scripts/state_directory.js", skill + "scripts/state_directory.js")
-        panel = (ROOT / "scripts/project_panel.js").read_text(encoding="utf-8")
-        archive.writestr(skill + "scripts/project_panel.js",
-                         panel.replace("../skills/project-memory/scripts/runtime/", "./runtime/"))
+        for script in ("project_panel", "queue_state", "activity", "longmemeval"):
+            code = (ROOT / f"scripts/{script}.js").read_text(encoding="utf-8")
+            archive.writestr(skill + f"scripts/{script}.js",
+                             code.replace("../skills/project-memory/scripts/runtime/", "./runtime/"))
         for module in ("archive-retention", "cli", "constants", "errors", "filesystem", "framework",
                        "inspection", "lock", "markdown-outline", "records", "retrieval",
-                       "retrieval-query", "retrieval-verdict", "scenes", "secret-inspection", "tasks"):
+                       "retrieval-query", "retrieval-verdict", "scenes", "secret-inspection", "tasks", "product", "activity"):
             target = f"scripts/runtime/{module}.js"
             code = (MEMORY / target).read_text(encoding="utf-8")
-            archive.writestr(skill + target, code.replace("../../../../scripts/state_directory", "../state_directory"))
+            archive.writestr(skill + target, code.replace("../../../../scripts/", "../"))
     return data.getvalue()
 
 

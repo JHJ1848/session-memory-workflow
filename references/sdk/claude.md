@@ -187,7 +187,7 @@ node scripts/providers/get_claude_project_sessions.js . --inspect
     "step": 5,
     "action": "派单（跨会话定向发信，宿主原生原语）",
     "tool": "send_message 指向该 App 会话",
-    "note": "脚本层无法调用宿主 MCP 工具；派单必须由主会话执行"
+    "note": "由获授权的接单者使用宿主实际提供的能力联系相应角色"
   }
 ]
 ```

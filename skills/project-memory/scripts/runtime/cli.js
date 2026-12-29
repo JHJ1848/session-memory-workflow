@@ -10,11 +10,12 @@ const { appendFormalRecord, provisionTopic } = require('./records');
 const { rotate, cleanup } = require('./archive-retention');
 const { inspect } = require('./inspection');
 const { outline } = require('./markdown-outline');
+const { checkedSummary, readProduct, saveProduct } = require('./product');
 
 function parseArgs(argv) {
   const [command, ...remaining] = argv;
   if (!command) {
-    fail('用法：project-memory.js <inspect|init|provision|policy|get|outline|temp|draft|path|put|rotate|cleanup> [选项]；同标题场景覆盖使用 put --replace --change-record docs/change/<记录>.md。');
+    fail('用法：project-memory.js <inspect|init|product|provision|policy|get|outline|temp|draft|path|put|rotate|cleanup> [选项]。');
   }
   const rest = [...remaining];
   let subcommand = null;
@@ -45,13 +46,34 @@ function parseArgs(argv) {
 function run(argv, { compact = false } = {}) {
   const { command, subcommand, options } = parseArgs(argv);
   const projectRoot = resolveProjectRoot(options.project || options['project-root']);
+  const { runtimePaths, fs, path, ensureSafeDirectory, assertSafeProjectFile, assertSafeExistingDirectory } = require('./filesystem');
+  const runtime = runtimePaths(projectRoot).runtime;
+  if (['temp','draft','path','rotate','cleanup','put'].includes(command) &&
+      (fs.existsSync(runtime) || ['temp','draft','path'].includes(command))) {
+    ensureSafeDirectory(projectRoot,runtime);
+    assertSafeExistingDirectory(projectRoot,runtime);
+    const lock = assertSafeProjectFile(projectRoot,path.join(runtime,'evidence.lock'),false);
+    return require('./lock').withLock(lock, () => execute(command,subcommand,options,projectRoot,compact),
+      {staleTimeout: 30 * 60 * 1000});
+  }
+  return execute(command,subcommand,options,projectRoot,compact);
+}
+
+function execute(command,subcommand,options,projectRoot,compact) {
   let result;
   switch (command) {
     case 'inspect':
       result = inspect(projectRoot, options);
       break;
     case 'init':
+      if (options.product !== undefined) checkedSummary(options.product);
       result = initialize(projectRoot, options);
+      if (['initialized', 'already_initialized', 'repaired_links'].includes(result.status)) {
+        result.product = saveProduct(projectRoot, options, true);
+      }
+      break;
+    case 'product':
+      result = options.summary === undefined ? readProduct(projectRoot) : saveProduct(projectRoot, options);
       break;
     case 'policy': {
       const action = subcommand || (options.set ? 'set' : 'get');
@@ -94,6 +116,23 @@ function run(argv, { compact = false } = {}) {
       break;
     case 'put':
       result = appendFormalRecord(projectRoot, options);
+      if (result.status === 'archived' || (result.status === 'duplicate' && options['task-result'])) {
+        try {
+          const usage = require('./activity').noteArchive(projectRoot, result, options);
+          result.usage = usage.kind;
+          if (usage.maintenance || usage.completedNow) {
+            try {
+              const roll = rotate(projectRoot,1);
+              const clean = usage.maintenance ? cleanup(projectRoot) : {};
+              result.retention = { rotated:roll.archives?.length || 0, deleted:clean.deleted?.length || 0,
+                preserved:(roll.skipped?.length || 0) + (clean.skipped?.length || 0) };
+            } catch { result.retention = {warning:'滚动整理未完成，请核对受管目录。'}; }
+          }
+        } catch {
+          result.usage = 'not_recorded';
+          result.usage_warning = '未计入月报，请核对交付字段、旧收据和月度文件。归档结果不受影响。';
+        }
+      }
       break;
     case 'rotate':
       result = rotate(projectRoot);
@@ -102,7 +141,7 @@ function run(argv, { compact = false } = {}) {
       result = cleanup(projectRoot);
       break;
     default:
-      fail('用法：project-memory.js <inspect|init|provision|policy|get|outline|temp|draft|path|put|rotate|cleanup> [--project-root <路径>]');
+      fail('用法：project-memory.js <inspect|init|product|provision|policy|get|outline|temp|draft|path|put|rotate|cleanup> [--project-root <路径>]');
   }
   if (['inspect', 'get', 'init'].includes(command)) {
     const apply = command === 'init' && ['initialized', 'already_initialized', 'repaired_links'].includes(result.status);

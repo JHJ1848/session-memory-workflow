@@ -9,13 +9,17 @@ const ROOT = path.resolve(__dirname, '..');
 
 function test(name, run) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-export-'));
-  try { run({root}); } finally { fs.rmSync(root, {recursive:true, force:true}); }
+  try { run({root}); } finally { require('../skills/project-memory/scripts/runtime/filesystem').removeOwnedDirectory(os.tmpdir(),root); }
 }
 test('source check and formal export report the same candidate skill summary', f => {
   const source = exporter.validateSource(ROOT);
   const exported = exporter.exportCandidate(ROOT, path.join(f.root, '移动 插件'));
   assert.deepStrictEqual(exported.skill_summary, source.skill_summary);
   const out = path.join(f.root, '移动 插件');
+  for (const file of ['SMW-Update.cmd', 'update_plugin.py', 'install_agy_plugin.js', 'legacy_skill_hashes.json'])
+    assert.ok(fs.existsSync(path.join(out, 'scripts', file)), file);
+  assert.match(execFileSync(process.execPath, [path.join(out, 'scripts/update_plugin.js'), '--help'],
+    {encoding:'utf8'}), /--update/);
   for (const item of ['hooks.json','hooks','scripts/hooks','templates/prompt_templates.json']) {
     assert.ok(!fs.existsSync(path.join(out, item)), item);
   }
@@ -33,7 +37,15 @@ test('explicit roots survive relocation and a different working project', f => {
   const run = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, encoding: 'utf8' });
   for (const project of projects) {
     fs.mkdirSync(project);
-    run(f.root, cli, 'init', '--project-root', project);
+    run(f.root, cli, 'init', '--project-root', project, '--product', path.basename(project));
+    const overview = JSON.parse(run(f.root, path.join(plugin, 'scripts/directions.js'),
+      'list', '--vendor', 'codex', '--workspace', project, '--overview'));
+    assert.equal(overview.product.summary, path.basename(project));
+    assert.equal(overview.modules, 0);
+    const report = JSON.parse(run(f.root, path.join(plugin, 'scripts/activity.js'), 'report', '--workspace', project, '--json'));
+    assert.ok(!('enabled' in report));
+    assert.equal(report.total.accepted, 0);
+    assert.match(run(f.root, path.join(plugin, 'scripts/longmemeval.js'), '--help'), /--top-k/);
     run(f.root, cli, 'provision', '--project-root', project, '--module-key', 'test', '--title', path.basename(project));
   }
   const relocated = path.join(f.root, '新设备');

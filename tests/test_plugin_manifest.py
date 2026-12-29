@@ -3,7 +3,7 @@ import re
 import json
 import unittest
 
-RELEASE_VERSION = "1.9.0"
+RELEASE_VERSION = "2.0.0"
 
 class TestPluginManifest(unittest.TestCase):
     def setUp(self):

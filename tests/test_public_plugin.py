@@ -47,7 +47,10 @@ class PublicPluginTest(unittest.TestCase):
             root = ["--project-root", workspace]
             self.assertEqual(json.loads(run(cli, "inspect", *root))["status"], "inspected")
             self.assertFalse(list(workspace.iterdir()))
-            self.assertEqual(json.loads(run(cli, "init", *root))["status"], "initialized")
+            self.assertEqual(json.loads(run(cli, "init", *root, "--product", "本地测试项目。"))["status"], "initialized")
+            self.assertEqual(json.loads(run(cli, "product", *root))["summary"], "本地测试项目。")
+            self.assertNotIn("enabled", json.loads(run("activity.js", "report", "--workspace", workspace, "--json")))
+            self.assertIn("--top-k", run("longmemeval.js", "--help"))
             miss = json.loads(run(cli, "get", *root, "--query", "火星旅游签证怎么办理"))
             self.assertEqual(miss["status"], "retrieved")
             self.assertEqual(miss["outcome"], "no_match")

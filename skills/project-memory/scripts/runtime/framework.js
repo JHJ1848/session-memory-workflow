@@ -8,12 +8,15 @@ const {
   MAIN_INDEX_END,
   TOPICS_INDEX_START,
   TOPICS_INDEX_END,
+  FEATURES_INDEX_START,
+  FEATURES_INDEX_END,
   CHANGE_INDEX_START,
   CHANGE_INDEX_END,
   APIS_INDEX_START,
   APIS_INDEX_END,
 } = require('./constants');
 const { fail } = require('./errors');
+const { parseHeadings } = require('./markdown-outline');
 const {
   fs,
   path,
@@ -145,6 +148,216 @@ function parseMarkerFields(content, start, end) {
   return fields;
 }
 
+const INDEX_HEADINGS_BY_START = new Map([
+  [TOPICS_INDEX_START, ['专题索引']],
+  [FEATURES_INDEX_START, ['功能与场景索引']],
+  [CHANGE_INDEX_START, ['全局变更索引', '专题变更索引']],
+  [APIS_INDEX_START, ['接口契约索引']],
+]);
+
+const INDEX_ENTRY_LINE_RE = /^\s*-\s+\[((?:\\.|[^\]])+)\]\(([^)]+)\)(?:\s+-\s+(.*))?\s*$/;
+
+function inspectMarkerPair(content, start, end) {
+  let startCount = 0;
+  let endCount = 0;
+  let pos = 0;
+  let startIndex = -1;
+  let endIndex = -1;
+  while ((pos = content.indexOf(start, pos)) !== -1) {
+    if (startIndex === -1) startIndex = pos;
+    startCount += 1;
+    pos += start.length;
+  }
+  pos = 0;
+  while ((pos = content.indexOf(end, pos)) !== -1) {
+    if (endIndex === -1) endIndex = pos;
+    endCount += 1;
+    pos += end.length;
+  }
+  if (startCount === 0 && endCount === 0) {
+    return { status: 'none' };
+  }
+  if (startCount === 1 && endCount === 1 && startIndex < endIndex) {
+    return { status: 'valid', startIndex, endIndex };
+  }
+  return { status: 'malformed', startCount, endCount };
+}
+
+function findHeadingSection(content, headingTitles) {
+  const titles = Array.isArray(headingTitles) ? headingTitles : [headingTitles];
+  const headings = parseHeadings(content);
+  const matches = headings.filter((h) => h.level === 2 && titles.includes(h.title));
+  if (matches.length === 0) {
+    return { status: 'missing' };
+  }
+  if (matches.length > 1) {
+    return { status: 'duplicate', matches };
+  }
+  const target = matches[0];
+  const idx = headings.indexOf(target);
+  const next = headings.slice(idx + 1).find((h) => h.level <= 2);
+  const lines = content.split(/\r?\n/);
+  return {
+    status: 'found',
+    heading: target,
+    startLineIndex: target.line,
+    endLineIndex: next ? next.line - 1 : lines.length,
+  };
+}
+
+function headingsForIndexStart(start, explicitHeading) {
+  const known = INDEX_HEADINGS_BY_START.get(start) || [];
+  if (explicitHeading && !known.includes(explicitHeading)) {
+    return [explicitHeading, ...known];
+  }
+  return explicitHeading ? [explicitHeading, ...known.filter((t) => t !== explicitHeading)] : known;
+}
+
+function parseSectionIndexEntries(content, start, end, { strict = false } = {}) {
+  const marker = inspectMarkerPair(content, start, end);
+  if (marker.status === 'malformed') {
+    if (strict) fail(`索引标记残缺或重复：${start}`);
+    return [];
+  }
+  let lines;
+  if (marker.status === 'valid') {
+    const body = content.slice(marker.startIndex + start.length, marker.endIndex).replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+    if (!body.trim()) return [];
+    lines = body.split(/\r?\n/);
+  } else {
+    const titles = headingsForIndexStart(start);
+    if (!titles.length) return [];
+    const section = findHeadingSection(content, titles);
+    if (section.status === 'duplicate') {
+      if (strict) fail(`存在重复的二级索引标题：${section.matches.map((m) => `## ${m.title}`).join('、')}`);
+      return [];
+    }
+    if (section.status !== 'found') return [];
+    lines = content.split(/\r?\n/).slice(section.startLineIndex, section.endLineIndex);
+  }
+  const entries = [];
+  let fence = null;
+  for (const line of lines) {
+    if (fence) {
+      const closing = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+      if (closing && closing[1][0] === fence.marker && closing[1].length >= fence.length && /^[ \t]*$/.test(closing[2])) {
+        fence = null;
+      }
+      continue;
+    }
+    const opening = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (opening) {
+      fence = { marker: opening[1][0], length: opening[1].length };
+      continue;
+    }
+    const match = line.match(INDEX_ENTRY_LINE_RE);
+    if (!match) continue;
+    entries.push({
+      label: match[1].replace(/\\([\[\]])/g, '$1'),
+      rawLabel: match[1],
+      href: match[2],
+      description: match[3] || '',
+      raw: line,
+    });
+  }
+  return entries;
+}
+
+function upsertIndexSectionEntry(content, start, end, defaultHeading, entry, matchLine) {
+  const marker = inspectMarkerPair(content, start, end);
+  if (marker.status === 'malformed') {
+    fail(`索引标记残缺或重复，已停止写入以防破坏正文：${start}`);
+  }
+  if (marker.status === 'valid') {
+    const body = content.slice(marker.startIndex + start.length, marker.endIndex).replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+    const kept = body.trim() ? body.trimEnd().split(/\r?\n/) : [];
+    const idx = kept.findIndex(matchLine);
+    if (idx < 0) kept.push(entry);
+    else kept[idx] = entry;
+    return replaceMarkerBlock(content, start, end, kept);
+  }
+
+  const titles = headingsForIndexStart(start, defaultHeading);
+  const section = findHeadingSection(content, titles);
+  if (section.status === 'duplicate') {
+    fail(`存在重复的二级索引标题（## ${section.matches[0].title}），请先清理歧义后再归档。`);
+  }
+  if (section.status === 'missing') {
+    const suffix = content.length === 0 ? '' : (content.endsWith('\n\n') ? '' : (content.endsWith('\n') ? '\n' : '\n\n'));
+    return `${content}${suffix}## ${defaultHeading}\n\n${entry}\n`;
+  }
+
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const hadTrailingNewline = content.endsWith('\n');
+  const lines = content.split(/\r?\n/);
+  const bodyLines = lines.slice(section.startLineIndex, section.endLineIndex);
+
+  let matchIdx = -1;
+  let lastEntryIdx = -1;
+  let fence = null;
+  for (let i = 0; i < bodyLines.length; i += 1) {
+    const line = bodyLines[i];
+    if (fence) {
+      const closing = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+      if (closing && closing[1][0] === fence.marker && closing[1].length >= fence.length && /^[ \t]*$/.test(closing[2])) {
+        fence = null;
+      }
+      continue;
+    }
+    const opening = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (opening) {
+      fence = { marker: opening[1][0], length: opening[1].length };
+      continue;
+    }
+    if (INDEX_ENTRY_LINE_RE.test(line)) {
+      lastEntryIdx = i;
+      if (matchIdx === -1 && matchLine(line)) {
+        matchIdx = i;
+      }
+    }
+  }
+
+  const nextBody = [...bodyLines];
+  if (matchIdx >= 0) {
+    nextBody[matchIdx] = entry;
+  } else if (lastEntryIdx >= 0) {
+    nextBody.splice(lastEntryIdx + 1, 0, entry);
+  } else {
+    let lastNonEmpty = nextBody.length - 1;
+    while (lastNonEmpty >= 0 && nextBody[lastNonEmpty].trim() === '') {
+      lastNonEmpty -= 1;
+    }
+    if (lastNonEmpty < 0) {
+      const trailingBlanks = section.endLineIndex < lines.length ? [''] : [];
+      nextBody.splice(0, nextBody.length, '', entry, ...trailingBlanks);
+    } else {
+      nextBody.splice(lastNonEmpty + 1, 0, '', entry);
+    }
+  }
+
+  const nextLines = [
+    ...lines.slice(0, section.startLineIndex),
+    ...nextBody,
+    ...lines.slice(section.endLineIndex),
+  ];
+  let out = nextLines.join(eol);
+  if (hadTrailingNewline && !out.endsWith(eol)) out += eol;
+  return out;
+}
+
+function appendPlainSection(content, headingTitle, start, end) {
+  const marker = inspectMarkerPair(content, start, end);
+  if (marker.status === 'valid') return content;
+  if (marker.status === 'malformed') fail(`索引标记残缺或重复：${start}`);
+  const section = findHeadingSection(content, headingsForIndexStart(start, headingTitle));
+  if (section.status === 'duplicate') {
+    fail(`存在重复的二级索引标题（## ${section.matches[0].title}）。`);
+  }
+  if (section.status === 'found') return content;
+  const suffix = content.length === 0 ? '' : (content.endsWith('\n\n') ? '' : (content.endsWith('\n') ? '\n' : '\n\n'));
+  return `${content}${suffix}## ${headingTitle}\n`;
+}
+
 function createAgentsScaffold() {
   return '# 项目智能体(Agent)规则\n\n## 项目记忆\n\n';
 }
@@ -152,6 +365,8 @@ function createAgentsScaffold() {
 function createMemoryScaffold(memoryPath, agentsPath) {
   return [
     '# 项目记忆与治理中枢 (docs/MEMORY.md)',
+    '',
+    '[产品现状](PRODUCT.md) · 全员先了解交付范围，再按业务模块查证。',
     '',
     '## 当前状态与关键约束',
     '',
@@ -168,15 +383,9 @@ function createMemoryScaffold(memoryPath, agentsPath) {
     '',
     '## 专题索引',
     '',
-    markerBlock(TOPICS_INDEX_START, TOPICS_INDEX_END, []),
-    '',
     '## 全局变更索引',
     '',
-    markerBlock(CHANGE_INDEX_START, CHANGE_INDEX_END, []),
-    '',
     '## 接口契约索引',
-    '',
-    markerBlock(APIS_INDEX_START, APIS_INDEX_END, []),
     '',
   ].join('\n');
 }
@@ -188,9 +397,9 @@ function ensureMainMemoryStructure(content, memoryPath, agentsPath) {
     'change_records: change/',
     'apis: api/',
   ]);
-  next = appendSectionWithMarker(next, '## 专题索引', TOPICS_INDEX_START, TOPICS_INDEX_END, []);
-  next = appendSectionWithMarker(next, '## 全局变更索引', CHANGE_INDEX_START, CHANGE_INDEX_END, []);
-  next = appendSectionWithMarker(next, '## 接口契约索引', APIS_INDEX_START, APIS_INDEX_END, []);
+  next = appendPlainSection(next, '专题索引', TOPICS_INDEX_START, TOPICS_INDEX_END);
+  next = appendPlainSection(next, '全局变更索引', CHANGE_INDEX_START, CHANGE_INDEX_END);
+  next = appendPlainSection(next, '接口契约索引', APIS_INDEX_START, APIS_INDEX_END);
   return next;
 }
 
@@ -404,6 +613,10 @@ module.exports = {
   readPolicyReadOnly,
   markerBlock,
   markerBody,
+  inspectMarkerPair,
+  findHeadingSection,
+  parseSectionIndexEntries,
+  upsertIndexSectionEntry,
   replaceMarkerBlock,
   parseMarkerFields,
   createMemoryScaffold,

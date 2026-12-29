@@ -64,12 +64,13 @@ function testComplexityDispatch() {
       assert.strictEqual(res.action, 'PREPARED', `Failed on level ${c}: ${JSON.stringify(res)}`);
       assert.strictEqual(res.complexity, c, `Complexity mismatch on level ${c}: ${JSON.stringify(res)}`);
 
-      const expectedPolicy = { 1: 'none', 2: 'optional', 3: 'mandatory' }[c];
+      const expectedPolicy = { 1: 'none', 2: 'optional', 3: 'optional' }[c];
       assert.strictEqual(res.subagent_policy, expectedPolicy);
 
       const packetFile = path.join(tempDir, res.packet_path);
       const packet = JSON.parse(fs.readFileSync(packetFile, 'utf8'));
       assert.strictEqual(packet.subagent_policy, expectedPolicy);
+      assert.strictEqual(packet.authorization.commit_policy, 'no_commit');
 
       const rel = releaseLease(leaseFile, runId);
       assert.strictEqual(rel.action, 'RELEASED');

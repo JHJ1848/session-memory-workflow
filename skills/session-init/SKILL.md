@@ -1,20 +1,17 @@
 ---
 name: session-init
-description: "[session-memory-workflow] 预览、初始化或修复当前宿主的 Main 注册和专题会话绑定。"
+description: "[session-memory-workflow] 明确启用后，规划、预览或登记项目方向及其职责范围。"
 ---
 
-# 会话初始化
+# 方向规划
 
-向用户展示预览返回的目录提醒。正式初始化统一使用 `.agents/session-memory-workflow/`，旧目录迁移、双目录合并、无目录新建。报告备份与冲突，旧目录不再作为写入目标。
-
-1. 核对目标项目与记忆状态。新项目先用 [memory-init](../memory-init/SKILL.md)，已有项目沿用 `module_key` 和相对 `memory_doc`。
-2. 运行只读预览，核对建议 Main、已有绑定与缺失专题。按需加 `--vendor`、`--current-session` 或 `--main-session`。Codex 先确定项目显示名，预览和正式初始化均传 `--project-name "<项目显示名>"`。
+无需 Main。先核对项目、宿主、授权范围，读可访问的 `docs/PRODUCT.md`、主记忆与相关模块，确认现有方向。
 
 ```text
-node "<plugin-root>/scripts/init_task_loop.js" --workspace "<project-root>" --dry-run
+node "<plugin-root>/scripts/directions.js" list --workspace "<项目根>" --vendor codex --overview
 ```
 
-3. 获授权后去掉 `--dry-run`，复用可续接绑定。Codex 由已登记 Main 按 [Desktop 创建契约](../../references/sdk/codex.md#411-init-与-new-session-的-codex-主动创建步骤) 处理待创建项，收到正式 `threadId` 再绑定。再次查询确认结果。
-4. **Codex Main 命名。** 显示名优先用用户指定的中文名或英文名，其次用 Codex 项目显示名，缺失时用项目根目录名。预览显示 `[Main] <项目显示名>`。正式绑定核验后，用宿主 `set_thread_title` 同步该标题；工具不可用时报告标题待同步。
-
-缺 Node.js 时用同名 Python 脚本。旧 `/init` 请求转到本入口，保留原 CLI。长期专题按 `[序号]-[xxx]` 命名，总入口与编排分流见 [session-memory-workflow](../session-memory-workflow/SKILL.md)。
+1. 按产品能力与协作边界提出方向，通常 4～6 个，小项目可更少。模块记忆仍逐条保留，方向与模块多对多，不按文件名建会话。
+2. 每方向一名执行人和一名独立总监，用户可直达任一角色。明确职责、关联模块和可写路径，列出交叉区域与未覆盖项。
+3. 按[登记说明](references/directions.md)用 `plan --file <JSON>` 预览，获授权再加 `--apply --revision <预览版本>`。只读任务不落盘。用 [new-session](../new-session/SKILL.md) 分别核验和绑定两个角色。未授权不创建、不派单。
+4. 旧项目保留原绑定。仅明确维护旧登记时使用兼容命令，不自动迁移或补齐专题。

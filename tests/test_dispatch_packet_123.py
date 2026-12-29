@@ -72,13 +72,14 @@ def test_complexity_dispatch():
             assert res["action"] == "PREPARED", f"Failed on level {c}: {res}"
             assert res["complexity"] == c, f"Complexity mismatch on level {c}: {res}"
 
-            expected_policy = {1: "none", 2: "optional", 3: "mandatory"}[c]
+            expected_policy = {1: "none", 2: "optional", 3: "optional"}[c]
             assert res["subagent_policy"] == expected_policy
 
             packet_file = Path(temp_dir) / res["packet_path"]
             with open(packet_file, "r", encoding="utf-8") as f:
                 packet = json.load(f)
             assert packet["subagent_policy"] == expected_policy
+            assert packet["authorization"]["commit_policy"] == "no_commit"
 
             # Release lease for next test item
             rel = release_lease(str(lease_file), run_id)

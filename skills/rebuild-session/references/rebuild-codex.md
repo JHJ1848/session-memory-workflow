@@ -1,4 +1,6 @@
-# Codex 会话重建操作手册
+# 历史 Codex Main 与专题会话重建操作手册
+
+仅适用于用户明确指定的旧登记，不处理方向。方向换代使用 [replace](../../session-init/references/directions.md)。旧会话归档须有明确授权。
 
 ## 核验旧会话与交接
 
@@ -18,7 +20,7 @@ node "<plugin-root>/scripts/rebuild_codex_session.js" preflight --workspace "<pr
 1. 用 `list_projects` 找到原项目。明确授权后，使用 `create_thread` 在同一宿主和项目创建新会话，标题沿用旧会话实际标题。默认使用项目本地环境，用户明确要求时才建独立 worktree。首条消息只传交接并请求核对，待正式绑定后才继续写入或派单。
 2. 用正式 `threadId` 与 `hostId` 检查新的会话身份、项目归属和标题，并确认交接已收到。标题不一致时调用 `set_thread_title` 同步原名。`clientThreadId`、排队或不明回执继续追踪同一请求。先确认创建状态，再决定是否重试。
 3. 将旧 `threadId` 作为绑定切换的预期值。切换期间暂停同项目的初始化、专题绑定和 Dashboard 会话写入。切换后按 `module_key` 查询，Main 额外核对 `main_thread_id`。如果登记已变成其他 ID，保留现场并报告冲突。
-4. 绑定验证通过且工作区改动已交接后，对旧 `threadId` 调 `set_thread_archived`，传入原宿主和 `archived: true`，核验归档回执。新会话保留原名。转录与工作树是否继续留存，以宿主记录和实际路径为准。
+4. 绑定验证通过且工作区改动已交接后，仅在明确获准归档时对旧 `threadId` 调 `set_thread_archived`，传入原宿主和 `archived: true`，核验归档回执。新会话保留原名。转录与工作树是否继续留存，以宿主记录和实际路径为准。
 
 已绑定但归档失败时，报告旧会话待归档，重试只补归档。回执不明时先查归档状态。已创建但未绑定时，续接已有的新 ID。记录旧 ID、新 ID、模块和这次完成到哪一步，供下一轮核验。
 

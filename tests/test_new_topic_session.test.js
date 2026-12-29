@@ -29,7 +29,8 @@ function runNewSessionSkillTests() {
     assert.ok(meta.allowlist.includes('src/sample/**/*'));
 
     // Test 2: createTopicMemoryDoc
-    const createdDoc = createTopicMemoryDoc('brand_new', 'Brand New Topic', { wsRoot: tmpWs });
+    // This fixture uses the legacy standalone template, regardless of the test runner's host.
+    const createdDoc = createTopicMemoryDoc('brand_new', 'Brand New Topic', { wsRoot: tmpWs, vendor: 'antigravity' });
     assert.ok(fs.existsSync(createdDoc.docPath));
     const createdContent = fs.readFileSync(createdDoc.docPath, 'utf8');
     assert.ok(createdContent.includes('# [专题受控记忆] [01]-[Brand New Topic] (brand_new)'));
@@ -122,7 +123,8 @@ function runCodexMemoryUpgradeTests() {
     const result = sessions.createTopicAndSession('topic_a', title, ready, { vendor: 'codex' });
     assert.strictEqual(result.status, 'PENDING_CREATION');
     const doc = path.join(ready, 'docs/memory/topic_a.md');
-    assert.ok(fs.readFileSync(doc, 'utf8').includes('project-memory:features:start'));
+    const docText = fs.readFileSync(doc, 'utf8');
+    assert.ok(docText.includes('## 功能与场景索引') && !docText.includes('<!-- project-memory:'));
     assert.ok(fs.readFileSync(path.join(ready, 'docs/MEMORY.md'), 'utf8').includes('memory/topic_a.md'));
     assert.ok(!fs.existsSync(path.join(ready, '.agents/task-loop')));
 

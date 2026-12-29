@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-[task-loop] Interactive Project Initialization & Existing Session Survey (Python Fallback)
+[task-loop] Legacy Main/topic maintenance. For directions use directions.js.
 
 1. 扫描当前工作区已有的历史会话 (AGY / Codex / Claude)
 2. 启发式分析历史会话标题与内容，生成专题映射建议清单
@@ -474,6 +474,21 @@ def scaffold_memory_doc(ws_root, relative_path, topic_name):
     return True
 
 
+def legacy_main(ws_root, vendor):
+    """Read only explicit legacy identities, never titles or discovery order."""
+    file = os.path.join(state_store.resolve_state_dir(ws_root), "sessions.json")
+    if not os.path.exists(file):
+        return None
+    with open(file, encoding="utf-8-sig") as stream:
+        raw = json.load(stream)
+    part = (raw.get("vendors") or {}).get(vendor) or (raw if raw.get("current_vendor") == vendor else {})
+    main = part.get("main_thread_id")
+    module_id = ((part.get("modules") or {}).get("main") or {}).get("session_id")
+    if main and module_id and main != module_id:
+        raise ValueError("Conflicting legacy Main bindings")
+    return main or module_id
+
+
 def survey_existing_sessions(ws_root, options=None):
     if options is None:
         options = {}
@@ -489,12 +504,9 @@ def survey_existing_sessions(ws_root, options=None):
     memory_docs = scan_existing_memory_docs(ws_root)
     memory_keys = [d["module_key"] for d in memory_docs]
 
-    agy_s = scan_agy_sessions(ws_root) or []
-    codex_s = scan_codex_sessions(ws_root) or []
-    claude_s = scan_claude_sessions(ws_root) or []
-    zcode_s = scan_zcode_sessions(ws_root) or []
-
-    all_sessions = agy_s + codex_s + claude_s + zcode_s
+    scanners = {"antigravity": scan_agy_sessions, "codex": scan_codex_sessions,
+                "claude": scan_claude_sessions, "zcode": scan_zcode_sessions}
+    all_sessions = scanners[target_vendor](ws_root) or []
     unique_map = {}
     for s in all_sessions:
         s_id = str(s.get("session_id") or "").strip()
@@ -512,72 +524,19 @@ def survey_existing_sessions(ws_root, options=None):
         unique_map[caller_identity] = {
             "session_id": caller_session_id,
             "vendor": current_vendor,
-            "title": "[00]-[主会话]",
-            "is_main": True,
+            "title": "Current session",
             "created_at": now_iso,
             "last_active_at": now_iso
         }
 
-    # 主会话选定优先级:
-    # 1) --main-session <id> (用户显式指定)
-    # 2) --current-session 或环境变量读取到的当前活跃会话 ID (发起初始化的宿主会话最高优先级)
-    # 3) 历史扫描中明确属于当前宿主环境且带 [主会话] 标签或 is_main 的会话
-    # 4) suggestions 列表中的第一项
-    chosen_main_id = None
-    chosen_main_identity = None
-    persistent_identity = None
-    if explicit_main_session_id:
-        chosen_main_id = explicit_main_session_id
-        chosen_main_identity = state_store.session_identity(target_vendor, explicit_main_session_id)
-        if chosen_main_identity and chosen_main_identity not in unique_map:
-            now_iso = datetime.now(timezone.utc).isoformat()
-            unique_map[chosen_main_identity] = {
-                "session_id": explicit_main_session_id,
-                "vendor": target_vendor,
-                "title": "[00]-[主会话]",
-                "is_main": True,
-                "created_at": now_iso,
-                "last_active_at": now_iso,
-            }
-    elif caller_identity and caller_identity in unique_map:
-        chosen_main_id = caller_session_id
-        chosen_main_identity = caller_identity
-    elif caller_session_id:
-        chosen_main_id = caller_session_id
-        chosen_main_identity = caller_identity
-        if chosen_main_identity:
-            now_iso = datetime.now(timezone.utc).isoformat()
-            unique_map[chosen_main_identity] = {
-                "session_id": caller_session_id,
-                "vendor": target_vendor,
-                "title": "[00]-[主会话]",
-                "is_main": True,
-                "created_at": now_iso,
-                "last_active_at": now_iso,
-            }
-    else:
-        try:
-            part = state_store.get_partition(os.path.join(state_store.resolve_state_dir(ws_root), "sessions.json"), target_vendor)
-            persisted_main_id = part.get("main_thread_id") if part else None
-            persistent_identity = state_store.session_identity(target_vendor, persisted_main_id)
-            if persistent_identity and persistent_identity in unique_map:
-                chosen_main_id = persisted_main_id
-                chosen_main_identity = persistent_identity
-        except Exception:
-            pass
-        for s in unique_map.values():
-            if chosen_main_identity or s.get("vendor") != target_vendor:
-                continue
-            raw_title = (s.get("title") or "").lower()
-            if s.get("is_main") or "[主会话]" in raw_title or "治理中枢" in raw_title:
-                chosen_main_id = s.get("session_id")
-                chosen_main_identity = state_store.session_identity(s.get("vendor"), s.get("session_id"))
-                break
-        if not chosen_main_identity:
-            first_target = next((s for s in unique_map.values() if s.get("vendor") == target_vendor), None)
-            if first_target:
-                chosen_main_id = first_target.get("session_id")
-                chosen_main_identity = state_store.session_identity(first_target.get("vendor"), first_target.get("session_id"))
+    # Legacy only. A caller, title or scan order is not evidence of a Main binding.
+    chosen_main_id = legacy_main(ws_root, target_vendor) or explicit_main_session_id
+    chosen_main_identity = state_store.session_identity(target_vendor, chosen_main_id)
+    if chosen_main_identity and chosen_main_identity not in unique_map:
+        unique_map[chosen_main_identity] = {
+            "session_id": chosen_main_id, "vendor": target_vendor,
+            "title": "[00]-[主会话]", "is_main": True
+        }
 
     suggestions = []
     for s in unique_map.values():
@@ -702,10 +661,16 @@ def init_task_loop(options=None):
     elif "createMissing" in options:
         create_missing = bool(options["createMissing"])
     else:
-        create_missing = True
+        create_missing = bool(options.get("force_main") and options.get("spawn_conversation"))
     target_vendor = state_store.normalize_vendor(options.get("vendor")) or detect_current_vendor(options.get("env"), options.get("current_session") or options.get("currentSession")) or "antigravity"
     options["vendor"] = target_vendor
 
+    if not dry_run:
+        prior = legacy_main(ws_root, target_vendor)
+        requested = options.get("main_session") or options.get("main_session_id") or options.get("mainSessionId")
+        caller = options.get("current_session") or options.get("current_session_id") or options.get("currentSessionId")
+        if (prior and (requested or caller) != prior) or (not prior and not requested):
+            raise ValueError("Legacy init requires explicit matching Main. Use directions.js for new projects.")
     directory = state_store.prepare_state_dir(ws_root, not dry_run)
     task_loop_dir = state_store.resolve_state_dir(ws_root)
     sessions_path = os.path.join(task_loop_dir, "sessions.json")
@@ -730,7 +695,9 @@ def init_task_loop(options=None):
         "discovered_sessions_count": len(suggestions),
         "existing_memory_docs_count": len(memory_docs),
         "chosen_main_session_id": chosen_main_id,
-        **({"main_title": assignments.get("main", {}).get("suggested_topic_name")} if target_vendor == "codex" else {}),
+        **({"main_title": assignments.get("main", {}).get("suggested_topic_name") or
+            ("[Main] " + str(options.get("project_name") or options.get("projectName"))
+             if options.get("project_name") or options.get("projectName") else None)} if target_vendor == "codex" else {}),
         "caller_session_id": caller_session_id,
         "current_vendor": target_vendor,
         "memory_alignment": memory_alignment,
@@ -780,7 +747,7 @@ def init_task_loop(options=None):
                         "sequence": options.get("sequence"),
                         "project_name": options.get("project_name") or options.get("projectName"),
                     })
-                prompt = f"[{align['module_key']}专题初始化] 你是 task-loop 项目的【{align['module_key']}专题负责人】。当前会话刚建立，处于【只读就绪态】。未接收到主会话派发的具体任务前，严禁擅自修改业务代码。请向主会话请示并等待派单。"
+                prompt = f"[{align['module_key']} 历史专题续接] 先只读核对工作区产品现状和相关模块。接收用户直接请求，改动限任务授权范围。"
                 existing_model = configured_model((existing_modules or {}).get(align["module_key"])) if target_vendor == "codex" else None
                 
                 spawn_fn = options.get("spawn_conversation") or options.get("spawn_root_conversation")
@@ -1081,12 +1048,12 @@ def init_task_loop(options=None):
 
     # 会话工具优先指引 (核心思想: 基于会话 SDK 的长期会话编排)
     result["session_tools"] = {
-        "philosophy": "task-loop 以会话为一等公民: 主会话的角色是需求加工与派单, 实施必须派发至专题会话/子代理",
+        "philosophy": "仅供历史专题兼容。方向登记使用 directions.js。",
         "dispatch_order": [
             f"1. 查 .agents/session-memory-workflow/sessions.{target_vendor}.json (或 sessions.json vendors.{target_vendor}) 寻找匹配专题, 优先复用",
             "2. 可续接专题 (resumable: true): 经当前宿主 SessionProvider send/resume 原语定向派单",
             "3. 不可续接专题 (resumable: false): 仅只读内省参考; 需要实施时经 new-session 重建本宿主原生专题",
-            "4. 无匹配专题: /init 经 new-session / spawn Provider 主动拉起; Codex 无原生工具时保留 PENDING_CREATION 请求, 取得 formal threadId 后再 bind",
+            "4. 只有显式 --create-missing 才补齐历史专题",
         ],
         "vendor_mapping_doc": "references/sdk/README.md",
     }
@@ -1097,7 +1064,7 @@ def init_task_loop(options=None):
 def main():
     args = sys.argv[1:]
     dry_run = "--dry-run" in args or "-d" in args
-    create_missing = not dry_run
+    create_missing = not dry_run and "--create-missing" in args
     ws_root = os.getcwd()
     if "--workspace" in args:
         idx = args.index("--workspace")
@@ -1158,7 +1125,7 @@ def main():
     for idx, item in enumerate(res["memory_alignment"]):
         status = item.get("status")
         status_tag = ("[✔ 已匹配]" if status in ("ALIGNED", state_store.SESSION_STATUS["BOUND"])
-                      else ("[✔ 已自动创建顶层会话并绑定]" if status == "CREATED_AND_ALIGNED" else "[⚠ 本次主动补齐中/等待 formal ID]"))
+                      else ("[✔ 已创建并绑定]" if status == "CREATED_AND_ALIGNED" else "[未绑定]"))
         resume_tag = " [可续接]" if item.get("matched_session_id") and item.get("resumable") else (" [只读遗留]" if item.get("matched_session_id") else "")
         print(f"\n[M{idx + 1}] 记忆文档: {item['memory_doc']}")
         print(f"     模块 Key: {item['module_key']}")
@@ -1212,7 +1179,7 @@ def main():
 
     print("\n================================================================================")
     if dry_run:
-        print("【预览模式 (Dry-Run)】未实际写入文件。确认上述建议后，去掉 --dry-run 参数执行即可。")
+        print("仅供旧版维护。写入需指定已核验的 --main-session，补齐旧专题另加 --create-missing。方向登记使用 directions.js。")
     else:
         print("【初始化完成】已将配置保存至:")
         print(f"  - sessions.json: {res['storage_files']['sessions_json']}")

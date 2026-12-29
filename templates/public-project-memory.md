@@ -9,9 +9,11 @@ description: "在用户指定的本地项目中查询记忆、续接任务、查
 
 主线遵循“查现状和证据 -> 执行 -> 按需收尾差异 -> 仅确认后归档”：
 
-- **查现状与证据**：先读[检索说明](references/memory-get.md)，从主记忆进入相关专题，核对查询级 `outcome`、来源与时效，只回答有证据支撑的现状、依据和待办。区分现行、历史/已替代、旧框架、待验收与无证据缺口。
+- **查现状与证据**：先读[检索说明](references/memory-get.md)，先了解全局 `docs/PRODUCT.md`，再从主记忆进入相关专题，核对查询级 `outcome`、来源与时效，只回答有证据支撑的现状、依据和待办。区分现行、历史/已替代、旧框架、待验收与无证据缺口。
 - **查看状态与多步排查**：查看排查进度与记忆框架运行 `node scripts/project_panel.js <项目根> --write`，通过 `open_in_codex` 在右侧文件标签页打开返回路径（无该工具则给文件链接）；只读任务去掉 `--write`。目录提醒只报告一次。记录排查节点经授权运行 `node scripts/project-memory.js path --project-root <项目根> --task <任务ID> --node <节点ID> --summary <5至20字简述> --status <状态>`。
 - **显式初始化或迁移**：按[建档说明](references/memory-init.md)先检查入口与冲突，未获授权不创建、合并或重置目录。
 - **按需收尾与确认后归档**：仅当本次工作产生影响后续判断的实质变化时，在结尾做一次简短差异提醒（现状变化、待验收项与拟更新路径）。仅经用户明确确认后按[归档说明](references/memory-put.md)归档，绝不自动写入项目记忆。
+
+- **月报和检索评测**按[记录说明](references/activity.md)用 `scripts/activity.js`。直接用 `report` 读本地记录。确认归档时可随 `put` 附上真实验收依据。用 `scripts/longmemeval.js <用户提供的数据文件>` 独立测检索，原始资料保留本地。
 
 本版仅在调用时运行，不注册 Hook、不做全局提示注入、不派单、不实施写入拦截，权限由宿主控制。

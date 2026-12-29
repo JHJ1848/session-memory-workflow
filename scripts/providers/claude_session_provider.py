@@ -78,7 +78,7 @@ def is_host_session_id(value):
 def is_pid_alive(pid):
     try:
         value = int(pid)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
     if value <= 0:
         return False
@@ -86,13 +86,28 @@ def is_pid_alive(pid):
     if os.name == "nt":
         import ctypes
 
-        # PROCESS_QUERY_LIMITED_INFORMATION; OpenProcess fails for a pid that is
-        # gone or out of range, which is exactly the staleness signal we want.
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, 0, value)
+        from ctypes import wintypes
+
+        # A terminated process can still be opened while a parent holds a handle.
+        # Check its signal state without waiting or requesting termination rights.
+        if value > 0xFFFFFFFF:
+            return False
+        kernel = ctypes.windll.kernel32
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        synchronize = 0x00100000
+        wait_timeout = 0x00000102
+        handle = kernel.OpenProcess(synchronize, False, value)
         if not handle:
             return False
-        ctypes.windll.kernel32.CloseHandle(handle)
-        return True
+        try:
+            return kernel.WaitForSingleObject(handle, 0) == wait_timeout
+        finally:
+            kernel.CloseHandle(handle)
 
     try:
         os.kill(value, 0)
@@ -100,7 +115,7 @@ def is_pid_alive(pid):
         return False
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError):
         return False
     return True
 

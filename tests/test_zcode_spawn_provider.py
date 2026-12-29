@@ -138,7 +138,7 @@ def test_capability_report_shape():
 
 
 def test_new_topic_session_vendor_aware():
-    """new_topic_session 的 spawn_root_conversation 在无 agentapi 且未登录时优雅降级返回 None。"""
+    """ZCode 未登录时返回未提交状态，不继承运行测试的其他宿主。"""
     spec = importlib.util.spec_from_file_location(
         "new_topic_session", Path(__file__).resolve().parent.parent / "scripts" / "new_topic_session.py"
     )
@@ -152,7 +152,7 @@ def test_new_topic_session_vendor_aware():
     old_env = dict(os.environ)
     os.environ.update(env)
     try:
-        result = mod.spawn_root_conversation("[测试专题] x", "初始化", tempfile.gettempdir())
+        result = mod.spawn_root_conversation("[测试专题] x", "初始化", tempfile.gettempdir(), {"vendor": "zcode"})
         assert result is not None, "unauthenticated spawn must return status object"
         assert result.get("status") in ("UNSUPPORTED", "NOT_LOGGED_IN", "CREATION_FAILED"), f"unexpected status: {result}"
         assert result.get("submitted") is False

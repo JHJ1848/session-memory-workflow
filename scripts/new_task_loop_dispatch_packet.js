@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { acquireLease } = require('./acquire_task_loop_lease');
+const { queueState } = require('./queue_state');
 
 function normalizeComplexity(val) {
   if (val === null || val === undefined) return 2;
@@ -17,6 +18,9 @@ function normalizeComplexity(val) {
 }
 
 function createDispatchPacket(projectRoot, runId, targetThreadId) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(runId || '') || !targetThreadId) {
+    return { action: 'INVALID', reason: 'invalid_run_or_target' };
+  }
   const root = path.resolve(projectRoot);
   let runtime = path.join(root, '.agents', 'session-memory-workflow');
   if (fs.existsSync(path.join(root, '.agents', 'task-loop'))) {
@@ -41,8 +45,12 @@ function createDispatchPacket(projectRoot, runId, targetThreadId) {
     return { action: 'INVALID', reason: 'todo_json_corrupted' };
   }
 
-  const items = todo.items || [];
-  const active = items.filter(i => i.state !== 'done' && i.state !== 'cancelled');
+  const items = todo.items;
+  if (!Array.isArray(items) || items.some(item => queueState(item) === 'conflict')) {
+    return { action: 'INVALID', reason: 'check_task_state' };
+  }
+  const active = items.filter(i => queueState(i) === 'ready' && i.confirmation === 'approved'
+    && (!i.assignee_thread_id || i.assignee_thread_id === targetThreadId));
   if (active.length === 0) {
     return { action: 'NOOP', reason: 'no_eligible_items' };
   }
@@ -51,17 +59,21 @@ function createDispatchPacket(projectRoot, runId, targetThreadId) {
   const goal = item.agent_goal || {};
 
   const complexity = normalizeComplexity(goal.complexity);
-  const subagentPolicyMap = { 1: 'none', 2: 'optional', 3: 'mandatory' };
+  const subagentPolicyMap = { 1: 'none', 2: 'optional', 3: 'optional' };
   const executionModeMap = {
     1: 'single_thread_direct',
     2: 'standard_topic',
-    3: 'subagent_orchestration_required'
+    3: 'risk_based_review'
   };
 
   const subagentPolicy = subagentPolicyMap[complexity];
   const executionMode = executionModeMap[complexity];
 
-  const allowlist = goal.allowlist || ['*'];
+  const allowlist = goal.allowlist ?? item.allowlist ?? [];
+  if (!Array.isArray(allowlist) || allowlist.some(p => typeof p !== 'string' || !p.trim()
+    || /[:\\]/.test(p) || p.split('/').some(part => !part || part === '..' || part === '.')
+    || /^[*?]/.test(p))) return { action: 'INVALID', reason: 'invalid_write_scope' };
+  const mayChange = allowlist.length > 0 && (!goal.change_intent || goal.change_intent === 'change');
   const criteria = goal.acceptance_criteria || [];
   const verification = goal.verification || [];
 
@@ -75,12 +87,12 @@ function createDispatchPacket(projectRoot, runId, targetThreadId) {
     subagent_policy: subagentPolicy,
     execution_mode: executionMode,
     objective: goal.objective || '',
-    allowlist: allowlist,
+    allowlist: mayChange ? allowlist : [],
     acceptance_criteria: criteria,
     verification: verification,
     authorization: {
-      change_intent: goal.change_intent || 'change',
-      commit_policy: goal.commit_policy || 'local_commit',
+      change_intent: mayChange ? 'change' : 'read_only',
+      commit_policy: mayChange && goal.commit_policy === 'local_commit' ? 'local_commit' : 'no_commit',
       remote_push_allowed: false
     },
     created_at: createdAt

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 457" width="1440" height="457" role="img" aria-labelledby="title desc">
+  <title id="title">两套工具怎样成为 SMW</title>
+  <desc id="desc">2026 年八月，项目记忆和长期会话各自演进。十一月二十三日首次合并，十二月统一入口。开发版用复测检查交接条件是否完整。</desc>
+  <rect width="1440" height="457" rx="20" fill="#fff7e6"/>
+  <style>
+    text{font-family:"Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#103d36}
+    .date{font-family:Consolas,ui-monospace,monospace;font-size:25px;font-weight:700;letter-spacing:0.7px}
+    .title{font-size:39px;font-weight:800}
+    .note{font-size:27px;fill:#435750}
+    .white{fill:#fff7e6}
+    .shade{fill:#bfe7d7}
+  </style>
+  <g fill="none" stroke-linecap="round" stroke-width="12">
+    <path d="M82 119H462C594 119 562 228 683 228" stroke="#06866c"/>
+    <path d="M82 337H462C594 337 562 228 683 228" stroke="#df5329"/>
+    <path d="M685 228H1348M1313 201L1348 228L1313 255" stroke="#103d36"/>
+  </g>
+  <g fill="#fff7e6" stroke-width="9">
+    <circle cx="83" cy="119" r="16" stroke="#06866c"/>
+    <circle cx="83" cy="337" r="16" stroke="#df5329"/>
+    <circle cx="681" cy="228" r="17" stroke="#103d36"/>
+    <circle cx="1147" cy="228" r="17" stroke="#103d36"/>
+  </g>
+  <text class="date" x="64" y="76" style="fill:#047359">08.17   jiaohuan-dev</text>
+  <text class="title" x="64" y="181">项目笔记</text>
+  <text class="note" x="259" y="178">记住当时的理由</text>
+  <text class="date" x="64" y="297" style="fill:#b93c19">08.21   task-loop</text>
+  <text class="title" x="64" y="401">长期会话</text>
+  <text class="note" x="259" y="398">回到聊过的地方</text>
+  <text class="date" x="621" y="127">11.23</text>
+  <text class="title" x="620" y="181">合并</text>
+  <text class="note" x="579" y="308">一件事，一份依据</text>
+  <rect x="822" y="56" width="232" height="343" rx="13" fill="#0c4a3e"/>
+  <path d="M841 65V390" stroke="#376b5e" stroke-width="3"/>
+  <path d="M974 56V122L997 108L1020 122V56" fill="#ffbc43"/>
+  <text class="date shade" x="867" y="110">12.11</text>
+  <text class="white" x="860" y="231" style="font:bold 63px Arial,sans-serif;letter-spacing:-2px">SMW</text>
+  <text class="white" x="869" y="303" style="font-size:34px;font-weight:700">统一入口</text>
+  <text class="date" x="1119" y="125">12.29</text>
+  <text class="title" x="1119" y="180">再考一次</text>
+  <text class="note" x="1119" y="300">条件还在吗？</text>
+  <text class="note" x="1119" y="348">开发版实测</text>
+</svg>

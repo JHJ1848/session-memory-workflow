@@ -1,12 +1,12 @@
 ---
 name: rebuild-session
-description: "用于用户明确要求重建已登记的 Codex 主会话或长期专题，续接工作并归档旧会话。"
+description: "[session-memory-workflow] 明确要求换代方向执行人、总监或已登记的旧版 Codex 会话时使用。"
 ---
 
-# 重建 Codex 会话
+# 会话换代
 
-1. 按[操作手册](references/rebuild-codex.md)核对旧会话、物理转录、项目归属、原绑定和记忆文档。确认用户授权重建该会话，检查在途工作和旧工作树。整理最小交接。
-2. 在同一项目创建**同名的独立会话**。以正式 `threadId` 核验新会话和工作环境，确认它已收到交接。排队回执继续追踪原请求。
-3. 以旧 ID 为预期值切换绑定，重新查询核验。绑定成功后归档旧会话。任何一步未完成时如实回报，并用已有的新会话续办。
+1. 用[方向登记](../session-init/references/directions.md)的 `list --session <旧ID>` 核对唯一方向、角色、宿主与项目。检查未提交改动、在途任务及工作树。先安排停写，再提炼交接，写清状态、未验收项、边界和模块入口。
+2. 按 [new-session](../new-session/SKILL.md) 核验同项目独立新会话。先让新角色只读确认交接，保留创建回执，不重复创建。
+3. 将绑定命令的 `bind` 换为 `replace` 并加 `--expected <旧ID>`。核对新 ID，预览后按版本提交。冲突则重查，已成功则复用结果。再次核对新旧 ID、另一角色和任务范围，单独获授权后才归档旧会话。总监换代不转移执行人写权限。
 
-普通新专题用 [new-session](../new-session/SKILL.md)。独立任务与分流用 [session-memory-workflow](../session-memory-workflow/SKILL.md)。
+仅明确要求重建旧版 Main 或专题时使用[历史 Codex 操作手册](references/rebuild-codex.md)。未命中方向时不自动回退或迁移。

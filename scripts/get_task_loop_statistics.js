@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { queueState } = require('./queue_state');
 
 function getStatistics(projectRoot = '.') {
   const root = path.resolve(projectRoot);
@@ -32,7 +33,8 @@ function getStatistics(projectRoot = '.') {
   if (fs.existsSync(todoFile)) {
     try {
       const todo = JSON.parse(fs.readFileSync(todoFile, 'utf8'));
-      const items = todo.items || [];
+      const items = (todo.items || []).map(item => ({ state: queueState(item) }));
+      stats.conflicts = items.filter(i => i.state === 'conflict').length;
       stats.total_items = items.length;
       stats.ready = items.filter(i => i.state === 'ready').length;
       stats.in_progress = items.filter(i => ['dispatched', 'in_progress', 'verifying'].includes(i.state)).length;

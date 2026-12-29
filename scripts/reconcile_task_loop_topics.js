@@ -1,12 +1,9 @@
 #!/usr/bin/env node
-/**
- * Reconcile Task Loop Topics -- [LEGACY v1 工具] 期望 topics[].module_key / registry.modules[key].thread_id 旧结构, 与 Schema v4 不兼容; 对现代状态文件天然 NOOP。保留仅作历史参考, 请勿在新流程使用 (改用 init/new-session)。 (Node.js)
- * Auto-provisions topic thread sessions for enabled topics declared in topics.json.
- */
+// Read-only compatibility probe. Only a verified host session can be bound.
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
+
 
 function reconcileTopics(projectRoot, manifestPath, registryPath) {
   const root = path.resolve(projectRoot);
@@ -28,56 +25,17 @@ function reconcileTopics(projectRoot, manifestPath, registryPath) {
     return { action: 'INVALID', reason: 'json_parse_error', message: e.message };
   }
 
-  if ((manifest.schema_version === 4 && manifest.vendors) || (registry.schema_version === 4 && registry.vendors)) {
-    return { action: 'UNSUPPORTED', reason: 'schema_v4_requires_init_or_new_topic_session' };
+  if (manifest?.vendors || registry?.vendors || manifest?.schema_version >= 4 || registry?.schema_version >= 4) {
+    return { action:'UNSUPPORTED', reason:'use_verified_direction_bindings' };
   }
-
-  if (!registry.modules) {
-    registry.modules = {};
+  if (!Array.isArray(manifest?.topics) || !registry || typeof registry !== 'object') {
+    return { action:'INVALID', reason:'unrecognized_registry' };
   }
-
-  const provisioned = [];
-  let modified = false;
-
-  for (const topic of (manifest.topics || [])) {
-    if (!topic || topic.enabled === false) continue;
-
-    const modKey = topic.module_key;
-    if (!modKey) continue;
-
-    const regMod = registry.modules[modKey];
-    if (!regMod || !regMod.thread_id) {
-      const newThreadId = crypto.randomUUID();
-      registry.modules[modKey] = {
-        thread_id: newThreadId,
-        title: topic.title || `Topic ${modKey}`,
-        title_prefix: topic.title_prefix || `${modKey}-`,
-        memory_docs: topic.memory_docs || [],
-        auto_provisioned: true,
-        provisioned_at: new Date().toISOString()
-      };
-      provisioned.push({
-        module_key: modKey,
-        thread_id: newThreadId,
-        title: topic.title
-      });
-      modified = true;
-    }
-  }
-
-  if (modified) {
-    fs.writeFileSync(registryFile, JSON.stringify(registry, null, 2), 'utf8');
-    return {
-      action: 'RECONCILED',
-      reason: 'topics_provisioned',
-      provisioned: provisioned
-    };
-  } else {
-    return {
-      action: 'NOOP',
-      reason: 'all_topics_registered'
-    };
-  }
+  const missing = [...new Set(manifest.topics.filter(t => t && t.enabled !== false &&
+    typeof t.module_key === 'string' && t.module_key && !registry.modules?.[t.module_key]?.thread_id)
+    .map(t => t.module_key))];
+  return missing.length ? { action:'RECONCILE', reason:'host_binding_required', missing }
+    : { action:'NOOP', reason:'all_topics_registered' };
 }
 
 function main() {

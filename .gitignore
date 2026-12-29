@@ -22,8 +22,11 @@ venv/
 # Developer Private Rules & Machine Governance
 AGENTS.md
 
-# Developer Internal Project Memory & Docs
+# Only the short product brief is shared. Keep working memory and evidence private.
 docs/
+!/docs/
+/docs/*
+!/docs/PRODUCT.md
 
 # Logs & OS files
 *.log
